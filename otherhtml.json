@@ -1,0 +1,6 @@
+{
+  "pages": [
+    { "title": "My first page", "url": "pages/my-first-page.html", "description": "Optional short line under the title", "icon": "📄" },
+    { "title": "Another page", "url": "pages/another-page.html" }
+  ]
+}
