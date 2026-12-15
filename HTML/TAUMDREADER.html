@@ -293,6 +293,8 @@ html[data-t=dark] .loader .err{color:#ff7675}
   const K = { bm: 'tau:bm', fv: 'tau:fv', nt: 'tau:nt', st: 'tau:st' };
   const ld = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
   const sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  // Always fetch fresh data (bypasses browser + CDN cache) so every page refresh reloads the latest database.
+  const fresh = (u) => fetch(u + (u.includes('?') ? '&' : '?') + '_=' + Date.now(), { cache: 'no-store' });
 
   let BM = {};
   let FV = {};
@@ -906,7 +908,7 @@ html[data-t=dark] .loader .err{color:#ff7675}
     }
 
     try {
-      const res = await fetch(item.url);
+      const res = await fresh(item.url);
       if (!res.ok) throw new Error(`HTTP ${res.status} (${res.statusText})`);
       const data = await res.json();
       app.cache[item.url] = data;
@@ -1324,7 +1326,7 @@ html[data-t=dark] .loader .err{color:#ff7675}
     const explicitData = params.get('data') || params.get('file');
 
     try {
-      const mRes = await fetch(manifestPath);
+      const mRes = await fresh(manifestPath);
       if (!mRes.ok) throw new Error(`HTTP ${mRes.status} (${mRes.statusText})`);
       const mRaw = await mRes.json();
       const { entries, defaultRef } = parseManifest(mRaw, manifestPath);
@@ -1352,7 +1354,7 @@ html[data-t=dark] .loader .err{color:#ff7675}
       // Secondary fallback: if an explicit ?data= or legacy data.json exists without manifest.json
       const fallbackFile = explicitData || 'data.json';
       try {
-        const dRes = await fetch(fallbackFile);
+        const dRes = await fresh(fallbackFile);
         if (!dRes.ok) throw new Error(`HTTP ${dRes.status}`);
         const dJson = await dRes.json();
         app.manifest = [{ id: fallbackFile, title: prettifyFilename(fallbackFile), file: fallbackFile, url: fallbackFile, data: dJson }];
