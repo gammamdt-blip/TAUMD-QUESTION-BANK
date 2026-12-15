@@ -1,6 +1,6 @@
 {
   "pages": [
-    { "title": "Times", "url": "https://gammamdt-blip.github.io/Times/", "description": "Times", "icon": "⏳" },
+    { "title": "Times", "url": "HTML/Times.html", "description": "Times", "icon": "⏳" },
     { "title": "PHARMOCOLOGY", "url": "https://gammamdt-blip.github.io/Tau-pharmacology/", "description": "USMLE PHARMA", "icon": "💊" },
     { "title": "TAUMDREADER", "url": "HTML/TAUMDREADER.html", "description": "TAUMDREADER", "icon": "📖" },
     { "title": "Another page", "url": "pages/another-page.html" }
