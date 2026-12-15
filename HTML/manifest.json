@@ -2,8 +2,8 @@
 "default": "TAUMDPHARMACOLOGY.json",
 "files":[
 {
-"title":"Pharmacology Vol. 1 — General & Autonomic",
-"file":"TAUMDPHARMACOLOGY.json"
+"title":"001 Anesthesia",
+"file":"TAUMD001Anesthesia.json"
 }
 ]
 }
