@@ -2,6 +2,10 @@
 "default": "TAUMDPHARMACOLOGY.json",
 "files":[
 {
+"title":"PHARMACOLOGY",
+"file":"TAUMDPHARMACOLOGY.json"
+},
+{
 "title":"001 Anesthesia",
 "file":"TAUMD001Anesthesia.json"
 }
