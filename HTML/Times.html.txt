@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Prayer Times & Countdown</title>
+    <!-- Tailwind CSS for modern styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Adhan.js for accurate offline astronomical prayer time calculations -->
+    <script src="https://cdn.jsdelivr.net/npm/adhan@4.4.3/lib/bundles/adhan.umd.min.js"></script>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 font-['Inter'] min-h-screen flex items-center justify-center p-4 transition-colors duration-300">
+
+    <!-- Main Container -->
+    <main class="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        
+        <!-- Header & Countdown Hero Section -->
+        <div class="bg-gradient-to-br from-emerald-600 to-teal-700 dark:from-emerald-700 dark:to-teal-900 p-6 sm:p-8 text-white relative overflow-hidden">
+            <!-- Subtle decorative circle -->
+            <div class="absolute -right-10 -top-10 w-40 h-40 bg-white/10 rounded-full blur-2xl pointer-events-none"></div>
+            
+            <!-- Location & Date Bar -->
+            <div class="flex justify-between items-start gap-2 mb-6">
+                <div>
+                    <div class="flex items-center gap-1.5 text-emerald-100 text-sm font-medium">
+                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        </svg>
+                        <span id="location-label">Irbid, Jordan</span>
+                    </div>
+                    <p id="current-date" class="text-xs text-emerald-200 mt-1">Loading date...</p>
+                </div>
+                
+                <!-- Locate Me Button -->
+                <button id="locate-btn" title="Use my current location" class="p-2.5 bg-white/15 hover:bg-white/25 active:scale-95 rounded-xl transition flex items-center gap-1.5 text-xs font-medium backdrop-blur-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    <span>Auto-Locate</span>
+                </button>
+            </div>
+
+            <!-- Next Prayer Countdown -->
+            <div class="text-center py-2">
+                <p class="text-emerald-100 text-sm uppercase tracking-wider font-semibold">Next Prayer</p>
+                <h1 id="next-prayer-name" class="text-3xl sm:text-4xl font-bold mt-1 tracking-tight">--</h1>
+                
+                <div class="mt-4 inline-flex items-baseline justify-center bg-black/20 backdrop-blur-md px-6 py-3 rounded-2xl border border-white/10">
+                    <span id="countdown-timer" class="text-3xl sm:text-4xl font-mono font-bold tracking-wider">00:00:00</span>
+                </div>
+                <p class="text-xs text-emerald-100 mt-2">Remaining until Adhan</p>
+            </div>
+        </div>
+
+        <!-- Status / Notification Banner (Hidden by default) -->
+        <div id="status-banner" class="hidden bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 text-xs px-4 py-2.5 border-b border-amber-200 dark:border-amber-800/50 text-center">
+        </div>
+
+        <!-- Daily Prayer Times List -->
+        <div class="p-5 sm:p-6">
+            <div class="flex justify-between items-center mb-3 px-1">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Today's Schedule</h2>
+                <span id="current-clock" class="text-xs font-mono font-medium text-slate-500 dark:text-slate-400">--:--:--</span>
+            </div>
+
+            <div id="prayer-list" class="space-y-2.5">
+                <!-- Prayer rows will be injected dynamically via JavaScript -->
+            </div>
+        </div>
+
+        <!-- Footer / Calculation Info -->
+        <div class="px-6 py-4 bg-slate-50 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center text-xs text-slate-500 dark:text-slate-400">
+            <span>Method: MWL</span>
+            <span id="coords-display">32.55° N, 35.85° E</span>
+        </div>
+    </main>
+
+    <script>
+        /**
+         * Application State
+         * Defaults to Irbid, Jordan coordinates, updating automatically if the user grants GPS access.
+         */
+        const state = {
+            latitude: 32.5568,
+            longitude: 35.8469,
+            locationName: "Irbid, Jordan",
+            prayerTimes: null,
+            nextPrayer: null,
+            nextPrayerTime: null
+        };
+
+        // DOM Elements
+        const elements = {
+            locationLabel: document.getElementById('location-label'),
+            currentDate: document.getElementById('current-date'),
+            currentClock: document.getElementById('current-clock'),
+            nextPrayerName: document.getElementById('next-prayer-name'),
+            countdownTimer: document.getElementById('countdown-timer'),
+            prayerList: document.getElementById('prayer-list'),
+            locateBtn: document.getElementById('locate-btn'),
+            statusBanner: document.getElementById('status-banner'),
+            coordsDisplay: document.getElementById('coords-display')
+        };
+
+        /**
+         * Displays a temporary notification message inside the UI (no alert() used).
+         */
+        function showStatus(message, isError = false) {
+            elements.statusBanner.textContent = message;
+            elements.statusBanner.classList.remove('hidden');
+            setTimeout(() => {
+                elements.statusBanner.classList.add('hidden');
+            }, 4000);
+        }
+
+        /**
+         * Formats a Date object into a clean 12-hour time string (e.g., "05:14 AM").
+         */
+        function formatTime(dateObj) {
+            return dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+
+        /**
+         * Formats milliseconds into HH:MM:SS string.
+         */
+        function formatDuration(ms) {
+            if (ms <= 0) return "00:00:00";
+            const totalSeconds = Math.floor(ms / 1000);
+            const hours = Math.floor(totalSeconds / 3600);
+            const minutes = Math.floor((totalSeconds % 3600) / 60);
+            const seconds = totalSeconds % 60;
+
+            return [hours, minutes, seconds]
+                .map(unit => String(unit).padStart(2, '0'))
+                .join(':');
+        }
+
+        /**
+         * Calculates today's prayer times and determines the next upcoming prayer.
+         */
+        function calculatePrayers() {
+            try {
+                const now = new Date();
+                const coordinates = new adhan.Coordinates(state.latitude, state.longitude);
+                const params = adhan.CalculationMethod.MuslimWorldLeague();
+                const prayerTimes = new adhan.PrayerTimes(coordinates, now, params);
+
+                state.prayerTimes = prayerTimes;
+
+                // Determine next prayer
+                let next = prayerTimes.nextPrayer();
+                let nextTime = prayerTimes.timeForPrayer(next);
+
+                // If all prayers for today have passed (after Isha), target tomorrow's Fajr
+                if (next === adhan.Prayer.None || !nextTime) {
+                    const tomorrow = new Date(now);
+                    tomorrow.setDate(tomorrow.getDate() + 1);
+                    const tomorrowPrayers = new adhan.PrayerTimes(coordinates, tomorrow, params);
+                    next = adhan.Prayer.Fajr;
+                    nextTime = tomorrowPrayers.fajr;
+                }
+
+                state.nextPrayer = next;
+                state.nextPrayerTime = nextTime;
+
+                renderUI(now);
+            } catch (error) {
+                console.error("Error calculating prayer times:", error);
+                showStatus("Unable to calculate prayer times.", true);
+            }
+        }
+
+        /**
+         * Renders the schedule list and header metadata.
+         */
+        function renderUI(now) {
+            // Update Date & Location labels
+            elements.currentDate.textContent = now.toLocaleDateString([], { 
+                weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' 
+            });
+            elements.locationLabel.textContent = state.locationName;
+            elements.coordsDisplay.textContent = `${state.latitude.toFixed(2)}° N, ${state.longitude.toFixed(2)}° E`;
+
+            // Map prayer keys to display names and icons
+            const prayers = [
+                { id: adhan.Prayer.Fajr, name: 'Fajr', time: state.prayerTimes.fajr },
+                { id: adhan.Prayer.Sunrise, name: 'Sunrise', time: state.prayerTimes.sunrise },
+                { id: adhan.Prayer.Dhuhr, name: 'Dhuhr', time: state.prayerTimes.dhuhr },
+                { id: adhan.Prayer.Asr, name: 'Asr', time: state.prayerTimes.asr },
+                { id: adhan.Prayer.Maghrib, name: 'Maghrib', time: state.prayerTimes.maghrib },
+                { id: adhan.Prayer.Isha, name: 'Isha', time: state.prayerTimes.isha }
+            ];
+
+            // Set Next Prayer Title
+            const nextObj = prayers.find(p => p.id === state.nextPrayer);
+            elements.nextPrayerName.textContent = nextObj ? nextObj.name : 'Fajr';
+
+            // Render List
+            elements.prayerList.innerHTML = prayers.map(prayer => {
+                const isNext = prayer.id === state.nextPrayer;
+                const rowClasses = isNext 
+                    ? "bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500/40 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-100 ring-1 ring-emerald-500/30" 
+                    : "bg-slate-50/70 dark:bg-slate-800/40 border-transparent text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70";
+
+                const badge = isNext 
+                    ? `<span class="text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white px-2 py-0.5 rounded-full ml-2">Next</span>` 
+                    : '';
+
+                return `
+                    <div class="flex items-center justify-between px-4 py-3 rounded-2xl border transition-all ${rowClasses}">
+                        <div class="flex items-center">
+                            <span class="font-semibold text-sm sm:text-base">${prayer.name}</span>
+                            ${badge}
+                        </div>
+                        <span class="font-mono font-semibold text-sm sm:text-base">${formatTime(prayer.time)}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        /**
+         * Updates the live clock and countdown every second.
+         */
+        function startTicker() {
+            setInterval(() => {
+                const now = new Date();
+                elements.currentClock.textContent = now.toLocaleTimeString([], { 
+                    hour: '2-digit', minute: '2-digit', second: '2-digit' 
+                });
+
+                if (state.nextPrayerTime) {
+                    const diff = state.nextPrayerTime.getTime() - now.getTime();
+                    if (diff <= 0) {
+                        // Recalculate when the prayer time arrives
+                        calculatePrayers();
+                    } else {
+                        elements.countdownTimer.textContent = formatDuration(diff);
+                    }
+                }
+            }, 1000);
+        }
+
+        /**
+         * Requests browser geolocation to update prayer times for the user's exact position.
+         */
+        function detectLocation() {
+            if (!navigator.geolocation) {
+                showStatus("Geolocation is not supported by your browser.", true);
+                return;
+            }
+
+            elements.locateBtn.classList.add('opacity-70', 'pointer-events-none');
+            showStatus("Detecting your location...");
+
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    state.latitude = position.coords.latitude;
+                    state.longitude = position.coords.longitude;
+                    state.locationName = "Current GPS Location";
+                    calculatePrayers();
+                    showStatus("Prayer times updated for your location.");
+                    elements.locateBtn.classList.remove('opacity-70', 'pointer-events-none');
+                },
+                (error) => {
+                    showStatus("Location access denied. Using default location.", true);
+                    elements.locateBtn.classList.remove('opacity-70', 'pointer-events-none');
+                },
+                { timeout: 10000 }
+            );
+        }
+
+        // Event Listeners & Initialization
+        elements.locateBtn.addEventListener('click', detectLocation);
+
+        window.addEventListener('DOMContentLoaded', () => {
+            calculatePrayers();
+            startTicker();
+        });
+    </script>
+</body>
+</html>
