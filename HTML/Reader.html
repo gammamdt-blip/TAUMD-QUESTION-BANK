@@ -361,9 +361,9 @@
           </button>
 
           <!-- Online Neural / Offline High-Quality Reader Engine Toggle Pill -->
-          <button id="btn-reader-engine" onclick="toggleReaderEngine()" title="Switch between Online Neural Reader and Offline High-Quality Reader" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-stone-100/90 dark:bg-stone-800/90 text-stone-700 dark:text-stone-200 hover:bg-amber-500/15 transition-colors">
+          <button id="btn-reader-engine" onclick="toggleReaderEngine()" title="Switch between Auto/Browser Reader and Gemini Neural Voice" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-stone-100/90 dark:bg-stone-800/90 text-stone-700 dark:text-stone-200 hover:bg-amber-500/15 transition-colors">
             <span id="engine-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-            <span id="engine-status-label">Neural</span>
+            <span id="engine-status-label">Auto TTS</span>
           </button>
 
           <!-- Ambient Soundscape Quick Toggle -->
@@ -392,29 +392,35 @@
           <!-- Online vs Offline High-Quality Reader Mode Switcher -->
           <div>
             <div class="flex items-center justify-between mb-1.5">
-              <label class="text-[11px] font-medium text-stone-500 dark:text-stone-400">Reader Quality Mode</label>
-              <span id="network-badge" class="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">Online Ready</span>
+              <label class="text-[11px] font-medium text-stone-500 dark:text-stone-400">Reader Engine</label>
+              <span id="network-badge" class="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">Auto Fallback Ready</span>
             </div>
             <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-stone-100 dark:bg-stone-800">
-              <button id="engine-opt-online" onclick="setReaderEngine('online')" class="py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all">
-                Online Neural
-              </button>
               <button id="engine-opt-offline" onclick="setReaderEngine('offline')" class="py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all">
-                Offline Local
+                Auto / Browser
+              </button>
+              <button id="engine-opt-online" onclick="setReaderEngine('online')" class="py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all">
+                Gemini Neural
               </button>
             </div>
+          </div>
+
+          <!-- Optional Gemini API Key Input (shown when Online Neural mode is active) -->
+          <div id="neural-apikey-container" class="hidden">
+            <label class="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">Gemini API Key (Saved Locally)</label>
+            <input id="input-gemini-key" type="password" oninput="updateGeminiApiKey(this.value)" placeholder="Paste AIza... key for Neural TTS" class="w-full px-2.5 py-1.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs focus:outline-none focus:ring-1 focus:ring-amber-500/40" />
           </div>
 
           <!-- Voice Selector (Dynamically populates Online Neural Voices or Ranked Offline Voices) -->
           <div>
-            <label id="voice-select-label" class="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">Studio Neural Voice</label>
+            <label id="voice-select-label" class="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">Browser Voice</label>
             <select id="voice-select" onchange="updateVoiceSelection(this.value)" class="w-full px-2.5 py-1.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs focus:outline-none">
-              <option value="Sulafat">Sulafat — Warm & Natural</option>
+              <option value="">Best Browser Voice (Auto)</option>
             </select>
           </div>
 
           <!-- Expressive Reading Style (Online Neural Mode) -->
-          <div id="neural-style-container">
+          <div id="neural-style-container" class="hidden">
             <label class="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">Reading Tone</label>
             <select id="neural-style-select" onchange="updateNeuralStyle(this.value)" class="w-full px-2.5 py-1.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs focus:outline-none">
               <option value="natural">Natural & Warm</option>
@@ -470,7 +476,7 @@
   </div>
 
   <!-- =======================================================================
-       APPLICATION LOGIC: Storage, Name Ranges, Sound Engine, Neural & Offline TTS, Export
+       APPLICATION LOGIC: Storage, Name Ranges, Sound Engine, Browser & Neural TTS, Export
        ======================================================================= -->
   <script>
     const STORAGE_KEY_NOTES = 'minimal_note_reader_notes_v1';
@@ -488,10 +494,10 @@
       fontStyle: 'sans',       // 'sans' | 'serif'
       sfxEnabled: true,
       ambientEnabled: false,
-      readerEngine: 'online',  // 'online' (Gemini Neural TTS) | 'offline' (High-Quality Device TTS)
+      readerEngine: 'offline', // Default to 'offline' (instant browser SpeechSynthesis without requiring an API key)
+      geminiApiKey: '',        // Optional user-supplied Gemini API key for Neural TTS
       neuralVoice: 'Sulafat',  // Default warm Studio Neural voice
       neuralStyle: 'natural',  // Expressive reading tone
-      neuralAvailable: true,   // Tracks if API endpoint is reachable/authorized in current runtime
       speechRate: 1.0,
       speechPitch: 1.0,
       selectedVoiceURI: '',
@@ -509,9 +515,10 @@
       sentences: [],
       currentSentenceIndex: 0,
       utterance: null,
-      sharedAudio: null,       // Single unlocked HTMLAudioElement for mobile Safari/Chrome safety
+      sharedAudio: null,
       audioUnlocked: false,
-      speechUnlocked: false,
+      keepAliveTimer: null,
+      browserTtsBroken: false, // Automatically set true if OS speech daemon throws synthesis-failed
     };
 
     /**
@@ -643,7 +650,7 @@
         {
           id: generateId(),
           title: 'Chapter 01 — Quiet Focus',
-          content: 'Welcome to your minimal note reader. Every word you type here is automatically saved inside your browser storage.\n\nUse the name range filters in the sidebar to group notes alphabetically (A–F, G–M, N–S, T–Z, 0–9) or set a custom From/To name range. Click Listen below to hear your notes read aloud with online neural or offline high-quality voices.',
+          content: 'Welcome to your minimal note reader. Every word you type here is automatically saved inside your browser storage.\n\nUse the name range filters in the sidebar to group notes alphabetically (A–F, G–M, N–S, T–Z, 0–9) or set a custom From/To name range. Click Listen below to hear your notes read aloud.',
           createdAt: now - 300000,
           updatedAt: now - 300000,
         },
@@ -668,7 +675,11 @@
       try {
         const savedPrefs = JSON.parse(localStorage.getItem(STORAGE_KEY_PREFS) || '{}');
         if (typeof savedPrefs.sfxEnabled === 'boolean') state.sfxEnabled = savedPrefs.sfxEnabled;
-        if (savedPrefs.readerEngine === 'online' || savedPrefs.readerEngine === 'offline') state.readerEngine = savedPrefs.readerEngine;
+        if (typeof savedPrefs.geminiApiKey === 'string') state.geminiApiKey = savedPrefs.geminiApiKey;
+        if (savedPrefs.readerEngine === 'online' || savedPrefs.readerEngine === 'offline') {
+          // Only restore 'online' mode if an API key is configured
+          state.readerEngine = (savedPrefs.readerEngine === 'online' && state.geminiApiKey.trim()) ? 'online' : 'offline';
+        }
         if (typeof savedPrefs.neuralVoice === 'string' && savedPrefs.neuralVoice) state.neuralVoice = savedPrefs.neuralVoice;
         if (typeof savedPrefs.neuralStyle === 'string' && savedPrefs.neuralStyle) state.neuralStyle = savedPrefs.neuralStyle;
         if (typeof savedPrefs.speechRate === 'number' && Number.isFinite(savedPrefs.speechRate)) {
@@ -732,6 +743,7 @@
       try {
         localStorage.setItem(STORAGE_KEY_PREFS, JSON.stringify({
           sfxEnabled: state.sfxEnabled,
+          geminiApiKey: state.geminiApiKey,
           readerEngine: state.readerEngine,
           neuralVoice: state.neuralVoice,
           neuralStyle: state.neuralStyle,
@@ -783,17 +795,14 @@
       return sorted.filter((note) => {
         const title = (note.title || 'Untitled').trim();
 
-        // 1. Search query match
         if (query && !title.toLowerCase().includes(query) && !(note.content || '').toLowerCase().includes(query)) {
           return false;
         }
 
-        // 2. Alphabetical / numeric pill filter
         if (!matchesAlphaBucket(title, state.alphaRange)) {
           return false;
         }
 
-        // 3. Custom From -> To natural name range
         if (fromBound && naturalCollator.compare(title, fromBound) < 0) {
           return false;
         }
@@ -853,7 +862,6 @@
       SoundEngine.playTap('D5');
     }
 
-    // Sequentially rename every note in the currently filtered name range
     function applyBatchSequentialRename() {
       const prefix = document.getElementById('batch-prefix-input').value.trim();
       if (!prefix) {
@@ -896,7 +904,6 @@
       state.notes.unshift(newNote);
       state.activeNoteId = newNote.id;
 
-      // Reset filter if the new note wouldn't appear in current range
       if (!getFilteredNotesByNameRange().some(n => n.id === newNote.id)) {
         state.alphaRange = 'ALL';
         state.customFromName = '';
@@ -916,7 +923,6 @@
       titleInput.select();
     }
 
-    // Automatically increments trailing numbers in the active note's name
     function createNextInSeries() {
       const current = state.notes.find(n => n.id === state.activeNoteId);
       if (!current) {
@@ -1106,8 +1112,8 @@
 
     /**
      * =========================================================================
-     * 6. DUAL HIGH-QUALITY READER ENGINE (ONLINE NEURAL + OFFLINE DEVICE TTS)
-     * Engineered for zero crashes across desktop & mobile Safari/Chrome/Edge.
+     * 6. DUAL READER ENGINE (RELIABLE BROWSER SPEECH + OPTIONAL GEMINI NEURAL)
+     * Fixed: Synchronous user-gesture execution & Chrome speech keep-alive.
      * =========================================================================
      */
     const STUDIO_NEURAL_VOICES = [
@@ -1181,8 +1187,11 @@
       },
 
       async fetchWithBackoff(payload, maxRetries = 2) {
-        const apiKey = "";
-        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`;
+        const apiKey = (state.geminiApiKey || '').trim();
+        if (!apiKey) {
+          throw new Error('Missing Gemini API key');
+        }
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`;
 
         for (let attempt = 0; attempt <= maxRetries; attempt++) {
           try {
@@ -1196,9 +1205,8 @@
               return await response.json();
             }
 
-            // Do not retry client auth/key errors (400/401/403) — fall back immediately
             if (response.status === 400 || response.status === 401 || response.status === 403) {
-              throw new Error(`TTS Auth/Config ${response.status}`);
+              throw new Error(`Invalid API Key (${response.status})`);
             }
 
             if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
@@ -1208,7 +1216,7 @@
             }
             throw new Error(`TTS HTTP ${response.status}`);
           } catch (err) {
-            if (err && String(err.message).includes('Auth/Config')) {
+            if (err && String(err.message).includes('API Key')) {
               throw err;
             }
             if (attempt < maxRetries && navigator.onLine) {
@@ -1276,7 +1284,7 @@
       },
 
       prefetchAhead(sentences, currentIndex) {
-        if (!navigator.onLine || !state.neuralAvailable) return;
+        if (!navigator.onLine || !(state.geminiApiKey || '').trim()) return;
         const voice = state.neuralVoice;
         const style = state.neuralStyle;
         for (let offset = 1; offset <= 2; offset++) {
@@ -1288,15 +1296,14 @@
       }
     };
 
-    // Synchronously unlock mobile audio & speech synthesis inside user tap gesture
-    function unlockMobileAudioAndSpeech() {
+    // Prepare HTMLAudioElement synchronously inside user click for Neural audio playback
+    function prepareMobileHtmlAudio() {
       try {
         if (!speechState.sharedAudio) {
           speechState.sharedAudio = new Audio();
           speechState.sharedAudio.preload = 'auto';
         }
         if (!speechState.audioUnlocked) {
-          // Tiny silent WAV data URI to unlock HTMLAudioElement on iOS Safari
           speechState.sharedAudio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
           const p = speechState.sharedAudio.play();
           if (p && typeof p.then === 'function') {
@@ -1307,15 +1314,27 @@
           }
         }
       } catch (e) {}
+    }
 
-      try {
-        if ('speechSynthesis' in window && !speechState.speechUnlocked) {
-          const primer = new SpeechSynthesisUtterance('');
-          primer.volume = 0;
-          window.speechSynthesis.speak(primer);
-          speechState.speechUnlocked = true;
+    // Chrome desktop bug workaround: speechSynthesis pauses after ~15s unless nudged
+    function startSpeechKeepAlive() {
+      stopSpeechKeepAlive();
+      speechState.keepAliveTimer = setInterval(() => {
+        if (!('speechSynthesis' in window)) return;
+        if (speechState.isPlaying && !speechState.isPaused && window.speechSynthesis.speaking) {
+          try {
+            window.speechSynthesis.pause();
+            window.speechSynthesis.resume();
+          } catch (e) {}
         }
-      } catch (e) {}
+      }, 10000);
+    }
+
+    function stopSpeechKeepAlive() {
+      if (speechState.keepAliveTimer) {
+        clearInterval(speechState.keepAliveTimer);
+        speechState.keepAliveTimer = null;
+      }
     }
 
     // Rank offline device voices so Natural / Neural / Enhanced / Siri voices come first
@@ -1346,19 +1365,22 @@
       const select = document.getElementById('voice-select');
       const label = document.getElementById('voice-select-label');
       const styleContainer = document.getElementById('neural-style-container');
+      const keyContainer = document.getElementById('neural-apikey-container');
       if (!select) return;
 
       if (state.readerEngine === 'online') {
         if (label) label.textContent = 'Studio Neural Voice';
         if (styleContainer) styleContainer.classList.remove('hidden');
+        if (keyContainer) keyContainer.classList.remove('hidden');
         select.innerHTML = STUDIO_NEURAL_VOICES.map(v =>
           `<option value="${v.id}" ${v.id === state.neuralVoice ? 'selected' : ''}>${v.label}</option>`
         ).join('');
       } else {
-        if (label) label.textContent = 'Offline High-Quality Voice';
+        if (label) label.textContent = 'Browser Voice';
         if (styleContainer) styleContainer.classList.add('hidden');
+        if (keyContainer) keyContainer.classList.add('hidden');
         const rankedVoices = getRankedOfflineVoices();
-        select.innerHTML = '<option value="">Best Offline Voice (Auto)</option>';
+        select.innerHTML = '<option value="">Best Browser Voice (Auto)</option>';
         rankedVoices.forEach(voice => {
           const opt = document.createElement('option');
           opt.value = voice.voiceURI;
@@ -1376,6 +1398,7 @@
       populateVoiceSelectForActiveEngine();
       if ('speechSynthesis' in window) {
         try {
+          window.speechSynthesis.getVoices();
           window.speechSynthesis.onvoiceschanged = () => {
             if (state.readerEngine === 'offline') {
               populateVoiceSelectForActiveEngine();
@@ -1391,22 +1414,24 @@
       const optOnline = document.getElementById('engine-opt-online');
       const optOffline = document.getElementById('engine-opt-offline');
       const netBadge = document.getElementById('network-badge');
-      const isOnline = navigator.onLine;
+      const hasKey = Boolean((state.geminiApiKey || '').trim());
 
       if (netBadge) {
-        if (isOnline) {
-          netBadge.textContent = 'Online Ready';
-          netBadge.className = 'text-[10px] font-medium text-emerald-600 dark:text-emerald-400';
+        if (state.readerEngine === 'online') {
+          netBadge.textContent = hasKey ? 'Neural Ready' : 'Needs API Key';
+          netBadge.className = hasKey
+            ? 'text-[10px] font-medium text-emerald-600 dark:text-emerald-400'
+            : 'text-[10px] font-medium text-amber-600 dark:text-amber-400';
         } else {
-          netBadge.textContent = 'Offline Mode';
-          netBadge.className = 'text-[10px] font-medium text-amber-600 dark:text-amber-400';
+          netBadge.textContent = 'Browser Ready';
+          netBadge.className = 'text-[10px] font-medium text-sky-600 dark:text-sky-400';
         }
       }
 
       if (state.readerEngine === 'online') {
-        if (label) label.textContent = isOnline ? 'Neural' : 'Offline';
+        if (label) label.textContent = 'Neural';
         if (dot) {
-          dot.className = isOnline
+          dot.className = hasKey
             ? 'w-1.5 h-1.5 rounded-full bg-emerald-500'
             : 'w-1.5 h-1.5 rounded-full bg-amber-500';
         }
@@ -1415,8 +1440,8 @@
           optOffline.className = 'py-1.5 px-2 rounded-lg text-[11px] font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 transition-all';
         }
       } else {
-        if (label) label.textContent = 'Offline';
-        if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-sky-500';
+        if (label) label.textContent = speechState.browserTtsBroken ? 'Cloud TTS' : 'Auto TTS';
+        if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
         if (optOnline && optOffline) {
           optOffline.className = 'py-1.5 px-2 rounded-lg text-[11px] font-medium bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-2xs transition-all';
           optOnline.className = 'py-1.5 px-2 rounded-lg text-[11px] font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 transition-all';
@@ -1427,19 +1452,23 @@
     function setReaderEngine(engine) {
       if (state.readerEngine === engine) return;
       state.readerEngine = engine;
-      if (engine === 'online') state.neuralAvailable = true;
       savePrefsToBrowser();
       SoundEngine.playTap('F5');
       updateEngineIndicatorUI();
       populateVoiceSelectForActiveEngine();
 
+      if (engine === 'online' && !(state.geminiApiKey || '').trim()) {
+        toggleAudioSettingsPopover(true);
+        showToast('Enter a Gemini API key or switch to Offline Local');
+        return;
+      }
+
       if (speechState.isPlaying) {
-        unlockMobileAudioAndSpeech();
         const resumeIdx = speechState.currentSentenceIndex;
         stopSpeechPlayback(false);
         startReadingCurrentNote(resumeIdx);
       } else {
-        showToast(engine === 'online' ? 'Online Studio Neural Reader active' : 'Offline High-Quality Reader active');
+        showToast(engine === 'online' ? 'Online Studio Neural Reader active' : 'Offline Local Browser Reader active');
       }
     }
 
@@ -1447,12 +1476,17 @@
       setReaderEngine(state.readerEngine === 'online' ? 'offline' : 'online');
     }
 
+    function updateGeminiApiKey(val) {
+      state.geminiApiKey = val.trim();
+      savePrefsToBrowser();
+      updateEngineIndicatorUI();
+    }
+
     function updateNeuralStyle(styleKey) {
       state.neuralStyle = styleKey;
       savePrefsToBrowser();
       SoundEngine.playTap('E5');
       if (speechState.isPlaying && state.readerEngine === 'online') {
-        unlockMobileAudioAndSpeech();
         const resumeIdx = speechState.currentSentenceIndex;
         stopSpeechPlayback(false);
         startReadingCurrentNote(resumeIdx);
@@ -1469,11 +1503,11 @@
 
     function toggleSpeechPlayback() {
       SoundEngine.init();
-      unlockMobileAudioAndSpeech();
 
       if (speechState.isPlaying && !speechState.isPaused) {
         // Pause active playback
         speechState.isPaused = true;
+        stopSpeechKeepAlive();
         if (speechState.sharedAudio && !speechState.sharedAudio.paused) {
           speechState.sharedAudio.pause();
         }
@@ -1487,29 +1521,31 @@
       if (speechState.isPlaying && speechState.isPaused) {
         // Resume paused playback
         speechState.isPaused = false;
-        if (speechState.sharedAudio && speechState.sharedAudio.src && speechState.sharedAudio.src.startsWith('blob:')) {
+        if (speechState.sharedAudio && speechState.sharedAudio.src && (speechState.sharedAudio.src.startsWith('blob:') || speechState.sharedAudio.src.startsWith('http'))) {
           speechState.sharedAudio.play().catch(() => {
             speakOfflineSentenceAtIndex(speechState.currentSentenceIndex, speechState.sessionId);
           });
         } else if ('speechSynthesis' in window) {
-          try { window.speechSynthesis.resume(); } catch (e) {}
+          try {
+            window.speechSynthesis.resume();
+            startSpeechKeepAlive();
+          } catch (e) {}
         }
         updateAudioDockUI();
         return;
       }
 
-      // Start fresh playback from sentence 0
+      // Start fresh playback from sentence 0 directly within user click handler
       startReadingCurrentNote(0);
     }
 
     function startReadingCurrentNote(startIndex = 0) {
-      unlockMobileAudioAndSpeech();
-
       const note = state.notes.find(n => n.id === state.activeNoteId);
       if (!note) return;
 
       // Cleanly cancel any previous audio or speech session
       speechState.sessionId += 1;
+      stopSpeechKeepAlive();
       if (speechState.sharedAudio) {
         speechState.sharedAudio.onended = null;
         speechState.sharedAudio.onerror = null;
@@ -1539,10 +1575,103 @@
       speechState.currentSentenceIndex = Math.max(0, Math.min(startIndex, speechState.sentences.length - 1));
 
       updateAudioDockUI();
-      speakSentenceAtIndex(speechState.currentSentenceIndex, speechState.sessionId);
+      prepareMobileHtmlAudio();
+
+      // Decide synchronously whether to use Gemini Neural (requires API key) or Auto/Browser TTS
+      const canUseOnlineNeural = state.readerEngine === 'online' && navigator.onLine && Boolean((state.geminiApiKey || '').trim());
+      if (canUseOnlineNeural) {
+        speakOnlineSentenceAtIndex(speechState.currentSentenceIndex, speechState.sessionId);
+      } else if (speechState.browserTtsBroken && navigator.onLine) {
+        speakCloudFallbackSentenceAtIndex(speechState.currentSentenceIndex, speechState.sessionId);
+      } else {
+        speakOfflineSentenceAtIndex(speechState.currentSentenceIndex, speechState.sessionId, false);
+      }
     }
 
-    async function speakSentenceAtIndex(index, sessionId) {
+    // Zero-config Cloud Audio TTS fallback when Linux/OS speechSynthesis daemon fails
+    function speakCloudFallbackSentenceAtIndex(index, sessionId) {
+      if (!speechState.isPlaying || sessionId !== speechState.sessionId) return;
+
+      if (index >= speechState.sentences.length) {
+        handleNoteFinishedReading();
+        return;
+      }
+
+      speechState.currentSentenceIndex = index;
+      highlightActiveSentence(index);
+      const rawText = speechState.sentences[index];
+      if (!rawText) {
+        handleNoteFinishedReading();
+        return;
+      }
+
+      // Split long sentences into <=180 char chunks for reliable public TTS endpoints
+      const chunks = rawText.match(/.{1,180}(?:\s|$)/g) || [rawText];
+      let chunkIdx = 0;
+
+      const playNextChunk = () => {
+        if (!speechState.isPlaying || speechState.isPaused || sessionId !== speechState.sessionId) return;
+        if (chunkIdx >= chunks.length) {
+          speakCloudFallbackSentenceAtIndex(index + 1, sessionId);
+          return;
+        }
+
+        const piece = chunks[chunkIdx].trim();
+        chunkIdx++;
+        if (!piece) {
+          playNextChunk();
+          return;
+        }
+
+        if (!speechState.sharedAudio) {
+          speechState.sharedAudio = new Audio();
+        }
+        const audio = speechState.sharedAudio;
+        audio.onended = null;
+        audio.onerror = null;
+
+        const safeRate = Number.isFinite(state.speechRate) ? Math.min(Math.max(state.speechRate, 0.5), 2.5) : 1.0;
+        const encoded = encodeURIComponent(piece);
+        // Primary free cloud TTS stream (StreamElements Brian) with Google Translate TTS fallback
+        const primaryUrl = `https://api.streamelements.com/kappa/v2/speech?voice=Brian&text=${encoded}`;
+        const backupUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=en&client=tw-ob&q=${encoded}`;
+
+        let triedBackup = false;
+        audio.src = primaryUrl;
+        audio.playbackRate = safeRate;
+
+        audio.onended = () => {
+          if (speechState.isPlaying && !speechState.isPaused && sessionId === speechState.sessionId) {
+            playNextChunk();
+          }
+        };
+
+        audio.onerror = () => {
+          if (sessionId !== speechState.sessionId) return;
+          if (!triedBackup) {
+            triedBackup = true;
+            audio.src = backupUrl;
+            audio.playbackRate = safeRate;
+            audio.play().catch(() => {
+              stopSpeechPlayback(false);
+              showToast('Cloud speech blocked by browser/network');
+            });
+          } else {
+            stopSpeechPlayback(false);
+            showToast('Cloud speech unavailable right now');
+          }
+        };
+
+        audio.play().catch(() => {
+          if (audio.onerror) audio.onerror();
+        });
+      };
+
+      playNextChunk();
+    }
+
+    // Gemini Studio Neural TTS playback (when user provides an API key)
+    async function speakOnlineSentenceAtIndex(index, sessionId) {
       if (!speechState.isPlaying || sessionId !== speechState.sessionId) return;
 
       if (index >= speechState.sentences.length) {
@@ -1554,77 +1683,82 @@
       highlightActiveSentence(index);
       const textChunk = speechState.sentences[index];
 
-      // Attempt Online Studio Neural Reader if selected, online, and available
-      if (state.readerEngine === 'online' && navigator.onLine && state.neuralAvailable) {
-        try {
-          speechState.isLoading = true;
-          updateAudioDockUI();
+      try {
+        speechState.isLoading = true;
+        updateAudioDockUI();
 
-          const audioUrl = await NeuralTTSEngine.getAudioUrlForSentence(
-            textChunk,
-            state.neuralVoice,
-            state.neuralStyle
-          );
+        const audioUrl = await NeuralTTSEngine.getAudioUrlForSentence(
+          textChunk,
+          state.neuralVoice,
+          state.neuralStyle
+        );
 
-          if (!speechState.isPlaying || sessionId !== speechState.sessionId) return;
+        if (!speechState.isPlaying || sessionId !== speechState.sessionId) return;
 
-          speechState.isLoading = false;
-          updateAudioDockUI();
+        speechState.isLoading = false;
+        updateAudioDockUI();
 
-          NeuralTTSEngine.prefetchAhead(speechState.sentences, index);
+        NeuralTTSEngine.prefetchAhead(speechState.sentences, index);
 
-          if (!speechState.sharedAudio) {
-            speechState.sharedAudio = new Audio();
+        if (!speechState.sharedAudio) {
+          speechState.sharedAudio = new Audio();
+        }
+        const audio = speechState.sharedAudio;
+        audio.onended = null;
+        audio.onerror = null;
+
+        const safeRate = Number.isFinite(state.speechRate) ? Math.min(Math.max(state.speechRate, 0.5), 2.5) : 1.0;
+        audio.src = audioUrl;
+        audio.playbackRate = safeRate;
+
+        audio.onended = () => {
+          if (speechState.isPlaying && !speechState.isPaused && sessionId === speechState.sessionId) {
+            speakOnlineSentenceAtIndex(index + 1, sessionId);
           }
-          const audio = speechState.sharedAudio;
-          audio.onended = null;
-          audio.onerror = null;
+        };
 
-          const safeRate = Number.isFinite(state.speechRate) ? Math.min(Math.max(state.speechRate, 0.5), 2.5) : 1.0;
-          audio.src = audioUrl;
-          audio.playbackRate = safeRate;
-
-          audio.onended = () => {
-            if (speechState.isPlaying && !speechState.isPaused && sessionId === speechState.sessionId) {
-              speakSentenceAtIndex(index + 1, sessionId);
-            }
-          };
-
-          audio.onerror = () => {
-            if (sessionId === speechState.sessionId) {
-              speakOfflineSentenceAtIndex(index, sessionId);
-            }
-          };
-
-          await audio.play();
-          return;
-        } catch (err) {
-          if (!speechState.isPlaying || sessionId !== speechState.sessionId) return;
-          speechState.isLoading = false;
-          if (err && String(err.message).includes('Auth/Config')) {
-            state.neuralAvailable = false;
+        audio.onerror = () => {
+          if (sessionId === speechState.sessionId) {
+            speakOfflineSentenceAtIndex(index, sessionId, false);
           }
-          updateAudioDockUI();
-          if (index === 0) {
-            showToast('Using high-quality device voice');
-          }
-          speakOfflineSentenceAtIndex(index, sessionId);
-          return;
+        };
+
+        await audio.play();
+      } catch (err) {
+        if (!speechState.isPlaying || sessionId !== speechState.sessionId) return;
+        speechState.isLoading = false;
+        updateAudioDockUI();
+        if (index === 0) {
+          showToast(err && String(err.message).includes('API Key') ? 'Invalid Gemini API key — using Auto TTS' : 'Neural unavailable — using Auto TTS');
+        }
+        if (speechState.browserTtsBroken && navigator.onLine) {
+          speakCloudFallbackSentenceAtIndex(index, sessionId);
+        } else {
+          speakOfflineSentenceAtIndex(index, sessionId, false);
         }
       }
-
-      // Offline High-Quality Device Reader
-      speakOfflineSentenceAtIndex(index, sessionId);
     }
 
-    function speakOfflineSentenceAtIndex(index, sessionId) {
+    function speakOfflineSentenceAtIndex(index, sessionId, useDefaultVoiceOnly = false) {
       if (!('speechSynthesis' in window)) {
-        showToast('Speech synthesis unavailable in this browser');
-        stopSpeechPlayback(false);
+        if (navigator.onLine) {
+          speakCloudFallbackSentenceAtIndex(index, sessionId);
+        } else {
+          showToast('Speech synthesis unavailable offline');
+          stopSpeechPlayback(false);
+        }
         return;
       }
 
       if (!speechState.isPlaying || sessionId !== speechState.sessionId) return;
+
+      if (index >= speechState.sentences.length) {
+        handleNoteFinishedReading();
+        return;
+      }
+
+      speechState.currentSentenceIndex = index;
+      highlightActiveSentence(index);
 
       const textChunk = speechState.sentences[index];
       if (!textChunk) {
@@ -1639,35 +1773,64 @@
         utterance.rate = safeRate;
         utterance.pitch = safePitch;
 
-        const rankedVoices = getRankedOfflineVoices();
-        if (state.selectedVoiceURI) {
-          const chosen = rankedVoices.find(v => v.voiceURI === state.selectedVoiceURI);
-          if (chosen) utterance.voice = chosen;
-        } else if (rankedVoices.length > 0) {
-          utterance.voice = rankedVoices[0];
+        if (!useDefaultVoiceOnly) {
+          const rankedVoices = getRankedOfflineVoices();
+          if (state.selectedVoiceURI) {
+            const chosen = rankedVoices.find(v => v.voiceURI === state.selectedVoiceURI);
+            if (chosen) utterance.voice = chosen;
+          } else if (rankedVoices.length > 0) {
+            utterance.voice = rankedVoices[0];
+          }
         }
 
         utterance.onend = () => {
           if (speechState.isPlaying && !speechState.isPaused && sessionId === speechState.sessionId) {
-            speakSentenceAtIndex(index + 1, sessionId);
+            speakOfflineSentenceAtIndex(index + 1, sessionId, useDefaultVoiceOnly);
           }
         };
 
         utterance.onerror = (event) => {
-          if (event && event.error !== 'interrupted' && event.error !== 'canceled' && sessionId === speechState.sessionId) {
+          if (!event || event.error === 'interrupted' || event.error === 'canceled' || sessionId !== speechState.sessionId) {
+            return;
+          }
+
+          // Step 1: If a custom voice failed on Linux/Chrome, retry once with the native default voice
+          if (!useDefaultVoiceOnly) {
+            try { window.speechSynthesis.cancel(); } catch (e) {}
+            speakOfflineSentenceAtIndex(index, sessionId, true);
+            return;
+          }
+
+          // Step 2: OS speech daemon is missing/broken -> seamlessly switch to Cloud Audio TTS
+          stopSpeechKeepAlive();
+          speechState.browserTtsBroken = true;
+          updateEngineIndicatorUI();
+
+          if (navigator.onLine) {
+            showToast('Using cloud voice (browser speech unavailable)');
+            speakCloudFallbackSentenceAtIndex(index, sessionId);
+          } else {
             stopSpeechPlayback(false);
+            showToast('Browser speech failed & device is offline');
           }
         };
 
         speechState.utterance = utterance;
+        startSpeechKeepAlive();
         window.speechSynthesis.speak(utterance);
       } catch (err) {
-        console.warn('Offline speech error:', err);
-        stopSpeechPlayback(false);
+        if (navigator.onLine) {
+          speechState.browserTtsBroken = true;
+          updateEngineIndicatorUI();
+          speakCloudFallbackSentenceAtIndex(index, sessionId);
+        } else {
+          stopSpeechPlayback(false);
+        }
       }
     }
 
     function handleNoteFinishedReading() {
+      stopSpeechKeepAlive();
       if (state.autoAdvanceRange) {
         const rangeNotes = getFilteredNotesByNameRange();
         const currentIdx = rangeNotes.findIndex(n => n.id === state.activeNoteId);
@@ -1689,6 +1852,7 @@
 
     function stopSpeechPlayback(playTone = false) {
       speechState.sessionId += 1;
+      stopSpeechKeepAlive();
       if (speechState.sharedAudio) {
         speechState.sharedAudio.onended = null;
         speechState.sharedAudio.onerror = null;
@@ -1742,7 +1906,7 @@
         speechState.sharedAudio.playbackRate = state.speechRate;
       } else if (speechState.isPlaying && !speechState.isPaused && 'speechSynthesis' in window) {
         try { window.speechSynthesis.cancel(); } catch (e) {}
-        speakSentenceAtIndex(speechState.currentSentenceIndex, speechState.sessionId);
+        speakOfflineSentenceAtIndex(speechState.currentSentenceIndex, speechState.sessionId);
       }
     }
 
@@ -1762,7 +1926,6 @@
       savePrefsToBrowser();
       SoundEngine.playTap('E5');
       if (speechState.isPlaying && !speechState.isPaused) {
-        unlockMobileAudioAndSpeech();
         const resumeIdx = speechState.currentSentenceIndex;
         stopSpeechPlayback(false);
         startReadingCurrentNote(resumeIdx);
@@ -1791,7 +1954,6 @@
       const listEl = document.getElementById('notes-list');
       const filteredNotes = getFilteredNotesByNameRange();
 
-      // Update range pill active styles
       document.querySelectorAll('.range-pill').forEach((btn) => {
         const isSelected = btn.dataset.range === state.alphaRange;
         btn.className = isSelected
@@ -1902,7 +2064,6 @@
         return;
       }
 
-      // Sentence 0 is the title; render body sentences interactively so tapping any sentence reads from there
       const bodySentences = sentences.slice(1);
       container.innerHTML = `
         <p class="text-xs uppercase tracking-wider text-stone-400 dark:text-stone-500 mb-3">
@@ -1919,7 +2080,6 @@
     }
 
     function jumpToSentence(sentenceIdx) {
-      unlockMobileAudioAndSpeech();
       startReadingCurrentNote(sentenceIdx);
     }
 
@@ -2076,14 +2236,11 @@
         .replace(/'/g, '&#039;');
     }
 
-    // Monitor live network status to reflect Online Neural vs Offline Local readiness
     window.addEventListener('online', () => {
       updateEngineIndicatorUI();
-      showToast('Back online — Neural Reader ready');
     });
     window.addEventListener('offline', () => {
       updateEngineIndicatorUI();
-      showToast('Offline — High-Quality Local Reader ready');
     });
 
     // Boot Application
@@ -2104,6 +2261,7 @@
       document.getElementById('label-rate').textContent = `${state.speechRate.toFixed(1)}×`;
       document.getElementById('input-pitch').value = state.speechPitch;
       document.getElementById('label-pitch').textContent = state.speechPitch.toFixed(2);
+      document.getElementById('input-gemini-key').value = state.geminiApiKey;
       document.getElementById('neural-style-select').value = state.neuralStyle;
       document.getElementById('checkbox-auto-advance').checked = state.autoAdvanceRange;
 
