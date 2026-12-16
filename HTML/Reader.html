@@ -1605,9 +1605,74 @@
         return;
       }
 
-      // Split long sentences into <=180 char chunks for reliable public TTS endpoints
-      const chunks = rawText.match(/.{1,180}(?:\s|$)/g) || [rawText];
+      // Clean text & split into ~220 char chunks to minimize requests and avoid rate limits
+      const sanitized = rawText.replace(/[^\w\s.,!?;:'"()-]/g, ' ').replace(/\s+/g, ' ').trim();
+      const chunks = sanitized.match(/.{1,220}(?:\s|$)/g) || [sanitized];
       let chunkIdx = 0;
+
+      const buildTtsUrls = (textPiece) => {
+        const encoded = encodeURIComponent(textPiece);
+        return [
+          `https://api.streamelements.com/kappa/v2/speech?voice=Brian&text=${encoded}`,
+          `https://api.streamelements.com/kappa/v2/speech?voice=Amy&text=${encoded}`,
+          `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=en&client=gtx&q=${encoded}`,
+          `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=en&client=tw-ob&q=${encoded}`,
+        ];
+      };
+
+      const playChunkWithRetry = (piece, urlIdx = 0, retryDelay = 600) => {
+        if (!speechState.isPlaying || speechState.isPaused || sessionId !== speechState.sessionId) return;
+
+        const urls = buildTtsUrls(piece);
+        if (urlIdx >= urls.length) {
+          // If all mirrors throttled, wait briefly and retry once before skipping
+          if (retryDelay <= 1200) {
+            setTimeout(() => playChunkWithRetry(piece, 0, retryDelay * 2), retryDelay);
+          } else {
+            // Advance gently to next sentence instead of halting the whole note
+            setTimeout(() => {
+              if (speechState.isPlaying && !speechState.isPaused && sessionId === speechState.sessionId) {
+                speakCloudFallbackSentenceAtIndex(index + 1, sessionId);
+              }
+            }, 400);
+          }
+          return;
+        }
+
+        const audio = new Audio();
+        audio.preload = 'auto';
+        speechState.sharedAudio = audio;
+
+        const safeRate = Number.isFinite(state.speechRate) ? Math.min(Math.max(state.speechRate, 0.5), 2.5) : 1.0;
+        let settled = false;
+
+        const failOver = () => {
+          if (settled || sessionId !== speechState.sessionId) return;
+          settled = true;
+          audio.onended = null;
+          audio.onerror = null;
+          // Small 220ms pacing pause prevents burst 429 blocks on long 900+ word notes
+          setTimeout(() => playChunkWithRetry(piece, urlIdx + 1, retryDelay), 220);
+        };
+
+        audio.onended = () => {
+          if (settled || sessionId !== speechState.sessionId) return;
+          settled = true;
+          if (speechState.isPlaying && !speechState.isPaused) {
+            // Gentle 160ms breathing pause between chunks keeps free endpoints happy
+            setTimeout(playNextChunk, 160);
+          }
+        };
+
+        audio.onerror = failOver;
+        audio.src = urls[urlIdx];
+        audio.playbackRate = safeRate;
+
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(failOver);
+        }
+      };
 
       const playNextChunk = () => {
         if (!speechState.isPlaying || speechState.isPaused || sessionId !== speechState.sessionId) return;
@@ -1623,48 +1688,7 @@
           return;
         }
 
-        if (!speechState.sharedAudio) {
-          speechState.sharedAudio = new Audio();
-        }
-        const audio = speechState.sharedAudio;
-        audio.onended = null;
-        audio.onerror = null;
-
-        const safeRate = Number.isFinite(state.speechRate) ? Math.min(Math.max(state.speechRate, 0.5), 2.5) : 1.0;
-        const encoded = encodeURIComponent(piece);
-        // Primary free cloud TTS stream (StreamElements Brian) with Google Translate TTS fallback
-        const primaryUrl = `https://api.streamelements.com/kappa/v2/speech?voice=Brian&text=${encoded}`;
-        const backupUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=en&client=tw-ob&q=${encoded}`;
-
-        let triedBackup = false;
-        audio.src = primaryUrl;
-        audio.playbackRate = safeRate;
-
-        audio.onended = () => {
-          if (speechState.isPlaying && !speechState.isPaused && sessionId === speechState.sessionId) {
-            playNextChunk();
-          }
-        };
-
-        audio.onerror = () => {
-          if (sessionId !== speechState.sessionId) return;
-          if (!triedBackup) {
-            triedBackup = true;
-            audio.src = backupUrl;
-            audio.playbackRate = safeRate;
-            audio.play().catch(() => {
-              stopSpeechPlayback(false);
-              showToast('Cloud speech blocked by browser/network');
-            });
-          } else {
-            stopSpeechPlayback(false);
-            showToast('Cloud speech unavailable right now');
-          }
-        };
-
-        audio.play().catch(() => {
-          if (audio.onerror) audio.onerror();
-        });
+        playChunkWithRetry(piece, 0, 600);
       };
 
       playNextChunk();
