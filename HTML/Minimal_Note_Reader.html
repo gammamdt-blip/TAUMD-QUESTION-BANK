@@ -1,0 +1,2115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Minimal Note Reader</title>
+  <!-- Tailwind CSS for clean, responsive utility styling -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Tone.js for warm tactile UI chimes and optional ambient focus drone -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <!-- Google Fonts: Inter & Lora for serene, readable typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Lora:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            serif: ['Lora', 'Georgia', 'serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Custom subtle scrollbars and smooth transitions */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(168, 162, 158, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(168, 162, 158, 0.6);
+    }
+
+    /* Animated sound wave indicator while reading aloud */
+    @keyframes pulseBar {
+      0%, 100% { transform: scaleY(0.35); }
+      50% { transform: scaleY(1); }
+    }
+    .wave-bar {
+      animation: pulseBar 0.9s ease-in-out infinite;
+      transform-origin: bottom;
+    }
+    .wave-bar:nth-child(2) { animation-delay: 0.15s; }
+    .wave-bar:nth-child(3) { animation-delay: 0.3s; }
+    .wave-bar:nth-child(4) { animation-delay: 0.45s; }
+
+    /* Highlighted active sentence in Read mode */
+    .sentence-active {
+      background-color: rgba(245, 158, 11, 0.18);
+      border-radius: 0.375rem;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18);
+      transition: background-color 0.25s ease, box-shadow 0.25s ease;
+    }
+    .dark .sentence-active {
+      background-color: rgba(251, 191, 36, 0.2);
+      box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.2);
+    }
+  </style>
+</head>
+<body class="bg-stone-50 text-stone-800 dark:bg-stone-950 dark:text-stone-100 font-sans antialiased selection:bg-amber-200/60 dark:selection:bg-amber-500/30 transition-colors duration-200 overflow-x-hidden">
+
+  <!-- Main Application Shell -->
+  <div class="min-h-screen flex flex-col lg:flex-row max-w-screen-2xl mx-auto relative">
+
+    <!-- Mobile Backdrop Overlay for Sidebar -->
+    <div id="sidebar-backdrop" onclick="toggleMobileSidebar(false)" class="fixed inset-0 bg-stone-900/40 backdrop-blur-xs z-30 hidden lg:hidden transition-opacity"></div>
+
+    <!-- =====================================================================
+         LEFT SIDEBAR: Note Naming, Name-Based Range Filtering & JSON Export
+         ===================================================================== -->
+    <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-80 max-w-[86vw] bg-stone-100/95 dark:bg-stone-900/95 backdrop-blur-md border-r border-stone-200/80 dark:border-stone-800 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out">
+
+      <!-- Sidebar Top Header -->
+      <div class="px-4 pt-5 pb-3 flex items-center justify-between border-b border-stone-200/60 dark:border-stone-800/80">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-amber-500/15 dark:bg-amber-400/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-sm font-semibold tracking-tight">NoteReader</h1>
+            <p id="storage-status" class="text-[11px] text-stone-500 dark:text-stone-400">Saved in browser</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <!-- New Note Button -->
+          <button onclick="createNewNote()" title="Create New Note" class="p-2 rounded-xl bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900 hover:opacity-90 active:scale-95 transition-all shadow-xs">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+            </svg>
+          </button>
+          <!-- Close Sidebar on Mobile -->
+          <button onclick="toggleMobileSidebar(false)" class="p-2 rounded-xl text-stone-500 hover:bg-stone-200/70 dark:hover:bg-stone-800 lg:hidden" aria-label="Close menu">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Search & Name-Based Range Filter Section -->
+      <div class="p-3.5 space-y-3 border-b border-stone-200/60 dark:border-stone-800/80">
+        <!-- Quick Name Filter Input -->
+        <div class="relative">
+          <svg class="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 103.5 10.5a7.5 7.5 0 0013.15 6.15z" />
+          </svg>
+          <input id="search-input" type="text" oninput="handleSearchInput(this.value)" placeholder="Filter by note name..." class="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-white dark:bg-stone-800/90 border border-stone-200/90 dark:border-stone-700/80 focus:outline-none focus:ring-2 focus:ring-amber-500/30 transition-all" />
+          <button id="clear-search-btn" onclick="clearSearchInput()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 text-xs px-1">✕</button>
+        </div>
+
+        <!-- Alphabetical / Numeric Name Range Pills -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[10px] font-semibold uppercase tracking-wider text-stone-400 dark:text-stone-500">Name Range</span>
+            <span id="range-count-badge" class="text-[10px] font-medium text-stone-500 dark:text-stone-400">0 notes</span>
+          </div>
+          <div id="alpha-range-pills" class="grid grid-cols-6 gap-1">
+            <button data-range="ALL" onclick="setAlphaRange('ALL')" class="range-pill py-1 rounded-lg text-[11px] font-medium transition-all">All</button>
+            <button data-range="A-F" onclick="setAlphaRange('A-F')" class="range-pill py-1 rounded-lg text-[11px] font-medium transition-all">A–F</button>
+            <button data-range="G-M" onclick="setAlphaRange('G-M')" class="range-pill py-1 rounded-lg text-[11px] font-medium transition-all">G–M</button>
+            <button data-range="N-S" onclick="setAlphaRange('N-S')" class="range-pill py-1 rounded-lg text-[11px] font-medium transition-all">N–S</button>
+            <button data-range="T-Z" onclick="setAlphaRange('T-Z')" class="range-pill py-1 rounded-lg text-[11px] font-medium transition-all">T–Z</button>
+            <button data-range="0-9" onclick="setAlphaRange('0-9')" class="range-pill py-1 rounded-lg text-[11px] font-medium transition-all">0–9</button>
+          </div>
+        </div>
+
+        <!-- Custom Name Range (From Name -> To Name) & Batch Series Tools -->
+        <details id="custom-range-details" class="group rounded-xl bg-white/70 dark:bg-stone-800/50 border border-stone-200/70 dark:border-stone-800 px-2.5 py-2">
+          <summary class="flex items-center justify-between text-[11px] font-medium text-stone-600 dark:text-stone-300 cursor-pointer list-none select-none">
+            <span class="flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 4.5h14.25M3 9h9.75M3 13.5h5.25m5.25-.75L17.25 9m0 0L21 12.75M17.25 9v12" />
+              </svg>
+              Custom Name Range & Series
+            </span>
+            <span class="text-stone-400 group-open:rotate-180 transition-transform text-[10px]">▼</span>
+          </summary>
+
+          <div class="mt-2.5 pt-2 border-t border-stone-200/60 dark:border-stone-700/60 space-y-2">
+            <!-- From -> To Name Bounds -->
+            <div class="grid grid-cols-2 gap-1.5">
+              <div>
+                <label class="block text-[10px] text-stone-400 mb-0.5">From Name</label>
+                <input id="custom-from-input" type="text" oninput="updateCustomRange()" placeholder="e.g. Chapter 01" class="w-full px-2 py-1 text-[11px] rounded-lg bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 focus:outline-none focus:ring-1 focus:ring-amber-500/40" />
+              </div>
+              <div>
+                <label class="block text-[10px] text-stone-400 mb-0.5">To Name</label>
+                <input id="custom-to-input" type="text" oninput="updateCustomRange()" placeholder="e.g. Chapter 05" class="w-full px-2 py-1 text-[11px] rounded-lg bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 focus:outline-none focus:ring-1 focus:ring-amber-500/40" />
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-1.5">
+              <button onclick="clearCustomRange()" class="text-[10px] text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 underline">
+                Reset bounds
+              </button>
+              <button onclick="toggleBatchRenamePanel()" class="text-[10px] font-medium text-amber-600 dark:text-amber-400 hover:underline">
+                Batch name range…
+              </button>
+            </div>
+
+            <!-- Batch Sequential Renaming for Active Range -->
+            <div id="batch-rename-panel" class="hidden pt-2 border-t border-stone-200/60 dark:border-stone-700/60 space-y-1.5">
+              <label class="block text-[10px] text-stone-500 dark:text-stone-400">Rename active range sequentially:</label>
+              <div class="flex gap-1.5">
+                <input id="batch-prefix-input" type="text" placeholder="Base name (e.g. Part)" class="flex-1 min-w-0 px-2 py-1 text-[11px] rounded-lg bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 focus:outline-none" />
+                <button onclick="applyBatchSequentialRename()" class="px-2.5 py-1 rounded-lg bg-amber-500 text-white text-[11px] font-medium hover:bg-amber-600 transition-colors">
+                  Apply
+                </button>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- Filtered & Sorted Notes List -->
+      <div id="notes-list" class="flex-1 overflow-y-auto p-2.5 space-y-1">
+        <!-- Populated dynamically by JavaScript -->
+      </div>
+
+      <!-- Sidebar Footer: One-Click Export All Notes to JSON & Import JSON -->
+      <div class="p-3 border-t border-stone-200/70 dark:border-stone-800 bg-stone-100/80 dark:bg-stone-900/80 space-y-2">
+        <div class="flex items-center gap-2">
+          <button onclick="exportAllNotesToJson()" class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white dark:bg-stone-800 hover:bg-stone-200/70 dark:hover:bg-stone-700/80 border border-stone-200/90 dark:border-stone-700 text-xs font-medium shadow-2xs active:scale-[0.99] transition-all">
+            <svg class="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            <span>Export JSON</span>
+          </button>
+
+          <label title="Import notes from JSON file" class="cursor-pointer flex items-center justify-center p-2 rounded-xl bg-white dark:bg-stone-800 hover:bg-stone-200/70 dark:hover:bg-stone-700/80 border border-stone-200/90 dark:border-stone-700 text-stone-600 dark:text-stone-300 shadow-2xs transition-all">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+            <input type="file" accept=".json,application/json" onchange="importNotesFromJson(event)" class="hidden" />
+          </label>
+        </div>
+      </div>
+    </aside>
+
+    <!-- =====================================================================
+         MAIN READING & WRITING WORKSPACE
+         ===================================================================== -->
+    <main class="flex-1 flex flex-col min-w-0 min-h-screen relative">
+
+      <!-- Minimal Top Utility Bar -->
+      <header class="sticky top-0 z-20 px-4 sm:px-8 py-3 bg-stone-50/85 dark:bg-stone-950/85 backdrop-blur-md border-b border-stone-200/50 dark:border-stone-800/60 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2 min-w-0">
+          <!-- Mobile Menu Button -->
+          <button onclick="toggleMobileSidebar(true)" class="p-2 -ml-2 rounded-xl text-stone-600 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-800 lg:hidden" aria-label="Open notes">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12" />
+            </svg>
+          </button>
+
+          <!-- Active Range Indicator Pill -->
+          <div id="active-range-indicator" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-200/60 dark:bg-stone-800/80 text-[11px] font-medium text-stone-600 dark:text-stone-300 truncate">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+            <span id="active-range-label">Range: All Notes</span>
+          </div>
+        </div>
+
+        <!-- Center Write / Read Mode Switcher -->
+        <div class="flex items-center p-1 rounded-xl bg-stone-200/70 dark:bg-stone-800/80">
+          <button id="mode-write-btn" onclick="setEditorMode('write')" class="px-3 py-1 rounded-lg text-xs font-medium transition-all">
+            Write
+          </button>
+          <button id="mode-read-btn" onclick="setEditorMode('read')" class="px-3 py-1 rounded-lg text-xs font-medium transition-all">
+            Read
+          </button>
+        </div>
+
+        <!-- Right Controls: Series +1, Typography, Sound FX, Dark Theme, Delete -->
+        <div class="flex items-center gap-1 sm:gap-1.5">
+          <!-- Create Next Numbered Note in Series -->
+          <button onclick="createNextInSeries()" title="Create next numbered note in series" class="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors">
+            <span>+1 Series</span>
+          </button>
+
+          <!-- Font Toggle (Sans / Serif) -->
+          <button id="btn-font-toggle" onclick="toggleFontStyle()" title="Toggle Sans / Serif Font" class="p-2 rounded-xl text-stone-600 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-800 text-xs font-serif font-semibold transition-colors">
+            Aa
+          </button>
+
+          <!-- Tactile Sound Effects Toggle -->
+          <button id="btn-sfx-toggle" onclick="toggleSfx()" title="Toggle Tactile UI Sound Effects" class="p-2 rounded-xl text-stone-600 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors">
+            <svg id="icon-sfx-on" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" />
+            </svg>
+            <svg id="icon-sfx-off" class="w-4 h-4 hidden text-stone-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M17.25 9.75L19.5 12m0 0l2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" />
+            </svg>
+          </button>
+
+          <!-- Light / Dark Theme Toggle -->
+          <button onclick="toggleTheme()" title="Toggle Light / Dark Theme" class="p-2 rounded-xl text-stone-600 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors">
+            <svg class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
+            </svg>
+            <svg class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" />
+            </svg>
+          </button>
+
+          <!-- Delete Current Note (Two-Step Inline Confirm, no browser alert/confirm) -->
+          <button id="btn-delete-note" onclick="handleDeleteNoteClick()" title="Delete Note" class="p-2 rounded-xl text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Note Paper Area -->
+      <div id="paper-container" class="flex-1 w-full max-w-3xl mx-auto px-5 sm:px-10 pt-8 sm:pt-12 pb-36 flex flex-col">
+
+        <!-- Editable Note Name / Title -->
+        <input id="note-title-input" type="text" oninput="handleNoteTitleChange(this.value)" placeholder="Note name (e.g. Chapter 01)..." class="w-full bg-transparent text-2xl sm:text-3xl font-semibold tracking-tight text-stone-900 dark:text-stone-50 placeholder-stone-300 dark:placeholder-stone-700 focus:outline-none mb-2" />
+
+        <!-- Subtle Metadata Line -->
+        <div class="flex flex-wrap items-center gap-3 text-xs text-stone-400 dark:text-stone-500 mb-6 pb-4 border-b border-stone-200/60 dark:border-stone-800/70">
+          <span id="note-updated-meta">Just now</span>
+          <span>•</span>
+          <span id="note-word-count">0 words</span>
+          <span>•</span>
+          <span id="note-read-time">0 min read</span>
+        </div>
+
+        <!-- WRITE MODE: Minimal Auto-Expanding Textarea -->
+        <textarea id="note-content-textarea" oninput="handleNoteContentChange(this.value)" placeholder="Write your note here... Everything saves automatically inside your browser." class="flex-1 w-full min-h-[55vh] bg-transparent text-base sm:text-lg leading-relaxed text-stone-700 dark:text-stone-200 placeholder-stone-300 dark:placeholder-stone-700 focus:outline-none resize-none"></textarea>
+
+        <!-- READ MODE: Clean Typography with Interactive Sentence Tap-to-Read -->
+        <div id="note-reader-view" class="hidden flex-1 text-base sm:text-lg leading-relaxed text-stone-800 dark:text-stone-200 space-y-4 select-text">
+          <!-- Rendered paragraphs & clickable sentences -->
+        </div>
+      </div>
+
+      <!-- ===================================================================
+           FLOATING MINIMAL AUDIO READER & SOUND STUDIO DOCK
+           =================================================================== -->
+      <div class="fixed bottom-5 left-1/2 -translate-x-1/2 lg:left-[calc(50%+10rem)] z-20 w-[94%] max-w-xl">
+        <div class="bg-white/90 dark:bg-stone-900/90 backdrop-blur-xl border border-stone-200/90 dark:border-stone-700/80 rounded-2xl shadow-lg shadow-stone-900/5 dark:shadow-black/40 px-3 py-2 flex items-center justify-between gap-1.5 sm:gap-2">
+
+          <!-- Previous Note in Active Name Range -->
+          <button onclick="navigateRangeNote(-1)" title="Previous Note in Range" class="p-2 rounded-xl text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+            </svg>
+          </button>
+
+          <!-- Primary Play / Pause Reader Button -->
+          <button id="btn-play-pause" onclick="toggleSpeechPlayback()" class="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-medium text-xs shadow-xs active:scale-95 transition-all">
+            <svg id="icon-play" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M8 5.14v14l11-7-11-7z" />
+            </svg>
+            <svg id="icon-pause" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+            </svg>
+            <span id="play-btn-label">Listen</span>
+            <!-- Live Wave Bars when Speaking -->
+            <span id="speaking-waves" class="hidden items-end gap-0.5 h-3 ml-0.5">
+              <span class="wave-bar w-0.5 h-3 bg-white rounded-full"></span>
+              <span class="wave-bar w-0.5 h-3 bg-white rounded-full"></span>
+              <span class="wave-bar w-0.5 h-3 bg-white rounded-full"></span>
+              <span class="wave-bar w-0.5 h-3 bg-white rounded-full"></span>
+            </span>
+          </button>
+
+          <!-- Stop Button -->
+          <button id="btn-stop-speech" onclick="stopSpeechPlayback(true)" title="Stop Reading" class="hidden p-2 rounded-xl text-stone-500 hover:text-rose-600 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors">
+            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M6 6h12v12H6z" />
+            </svg>
+          </button>
+
+          <!-- Next Note in Active Name Range -->
+          <button onclick="navigateRangeNote(1)" title="Next Note in Range" class="p-2 rounded-xl text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+            </svg>
+          </button>
+
+          <div class="h-5 w-px bg-stone-200 dark:bg-stone-700 mx-0.5"></div>
+
+          <!-- Quick Reading Speed Cycle Pill -->
+          <button id="btn-speed-cycle" onclick="cycleSpeechRate()" title="Cycle Reading Speed" class="px-2 py-1.5 rounded-xl text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors tabular-nums">
+            1.0×
+          </button>
+
+          <!-- Online Neural / Offline High-Quality Reader Engine Toggle Pill -->
+          <button id="btn-reader-engine" onclick="toggleReaderEngine()" title="Switch between Online Neural Reader and Offline High-Quality Reader" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-stone-100/90 dark:bg-stone-800/90 text-stone-700 dark:text-stone-200 hover:bg-amber-500/15 transition-colors">
+            <span id="engine-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span id="engine-status-label">Neural</span>
+          </button>
+
+          <!-- Ambient Soundscape Quick Toggle -->
+          <button id="btn-ambient-toggle" onclick="toggleAmbientSoundscape()" title="Toggle Warm Focus Ambient Soundscape" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors">
+            <svg class="w-3.5 h-3.5 text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+            </svg>
+            <span class="hidden sm:inline">Ambient</span>
+          </button>
+
+          <!-- Voice & Audio Settings Popover Trigger -->
+          <button onclick="toggleAudioSettingsPopover()" title="Voice & Sound Settings" class="p-2 rounded-xl text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Popover Menu for Voice Selection, Online/Offline Engine, Pitch, Range Auto-Play & Ambient Volume -->
+        <div id="audio-settings-popover" class="hidden absolute bottom-16 right-0 w-72 sm:w-80 p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 shadow-xl space-y-3.5 text-xs">
+          <div class="flex items-center justify-between border-b border-stone-100 dark:border-stone-800 pb-2">
+            <span class="font-semibold text-stone-800 dark:text-stone-100">Voice & Sound Studio</span>
+            <button onclick="toggleAudioSettingsPopover(false)" class="text-stone-400 hover:text-stone-600 p-1">✕</button>
+          </div>
+
+          <!-- Online vs Offline High-Quality Reader Mode Switcher -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-[11px] font-medium text-stone-500 dark:text-stone-400">Reader Quality Mode</label>
+              <span id="network-badge" class="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">Online Ready</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-stone-100 dark:bg-stone-800">
+              <button id="engine-opt-online" onclick="setReaderEngine('online')" class="py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all">
+                Online Neural
+              </button>
+              <button id="engine-opt-offline" onclick="setReaderEngine('offline')" class="py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all">
+                Offline Local
+              </button>
+            </div>
+          </div>
+
+          <!-- Voice Selector (Dynamically populates Online Neural Voices or Ranked Offline Voices) -->
+          <div>
+            <label id="voice-select-label" class="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">Studio Neural Voice</label>
+            <select id="voice-select" onchange="updateVoiceSelection(this.value)" class="w-full px-2.5 py-1.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs focus:outline-none">
+              <option value="Sulafat">Sulafat — Warm & Natural</option>
+            </select>
+          </div>
+
+          <!-- Expressive Reading Style (Online Neural Mode) -->
+          <div id="neural-style-container">
+            <label class="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">Reading Tone</label>
+            <select id="neural-style-select" onchange="updateNeuralStyle(this.value)" class="w-full px-2.5 py-1.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs focus:outline-none">
+              <option value="natural">Natural & Warm</option>
+              <option value="storyteller">Calm Storyteller</option>
+              <option value="clear">Clear & Informative</option>
+              <option value="gentle">Gentle & Soothing</option>
+              <option value="expressive">Expressive & Lively</option>
+            </select>
+          </div>
+
+          <!-- Speed & Pitch Sliders -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <div class="flex justify-between text-[11px] text-stone-500 mb-1">
+                <span>Speed</span>
+                <span id="label-rate">1.0×</span>
+              </div>
+              <input id="input-rate" type="range" min="0.6" max="2.0" step="0.1" value="1.0" oninput="updateSpeechRate(this.value)" class="w-full accent-amber-500" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] text-stone-500 mb-1">
+                <span>Pitch</span>
+                <span id="label-pitch">1.00</span>
+              </div>
+              <input id="input-pitch" type="range" min="0.7" max="1.3" step="0.05" value="1.0" oninput="updateSpeechPitch(this.value)" class="w-full accent-amber-500" />
+            </div>
+          </div>
+
+          <!-- Ambient Soundscape Volume -->
+          <div>
+            <div class="flex justify-between text-[11px] text-stone-500 mb-1">
+              <span>Ambient Focus Volume</span>
+              <span id="label-ambient-vol">50%</span>
+            </div>
+            <input id="input-ambient-vol" type="range" min="-36" max="-6" step="2" value="-20" oninput="updateAmbientVolume(this.value)" class="w-full accent-amber-500" />
+          </div>
+
+          <!-- Auto-Continue Across Active Name Range -->
+          <label class="flex items-center justify-between pt-1 cursor-pointer select-none">
+            <span class="text-stone-600 dark:text-stone-300">Auto-read next note in range</span>
+            <input id="checkbox-auto-advance" type="checkbox" checked onchange="toggleAutoAdvanceRange(this.checked)" class="rounded accent-amber-500 w-4 h-4" />
+          </label>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Minimal Toast Notification Banner -->
+  <div id="toast-banner" class="fixed top-4 right-4 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200">
+    <div id="toast-message" class="px-3.5 py-2 rounded-xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-medium shadow-lg">
+      Saved
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       APPLICATION LOGIC: Storage, Name Ranges, Sound Engine, Neural & Offline TTS, Export
+       ======================================================================= -->
+  <script>
+    const STORAGE_KEY_NOTES = 'minimal_note_reader_notes_v1';
+    const STORAGE_KEY_PREFS = 'minimal_note_reader_prefs_v1';
+
+    // Application reactive state
+    const state = {
+      notes: [],
+      activeNoteId: null,
+      searchQuery: '',
+      alphaRange: 'ALL',       // 'ALL', 'A-F', 'G-M', 'N-S', 'T-Z', '0-9'
+      customFromName: '',      // Optional start note name for custom range
+      customToName: '',        // Optional end note name for custom range
+      editorMode: 'write',     // 'write' | 'read'
+      fontStyle: 'sans',       // 'sans' | 'serif'
+      sfxEnabled: true,
+      ambientEnabled: false,
+      readerEngine: 'online',  // 'online' (Gemini Neural TTS) | 'offline' (High-Quality Device TTS)
+      neuralVoice: 'Sulafat',  // Default warm Studio Neural voice
+      neuralStyle: 'natural',  // Expressive reading tone
+      neuralAvailable: true,   // Tracks if API endpoint is reachable/authorized in current runtime
+      speechRate: 1.0,
+      speechPitch: 1.0,
+      selectedVoiceURI: '',
+      autoAdvanceRange: true,
+      deleteConfirmPending: false,
+      deleteConfirmTimer: null,
+    };
+
+    // Speech Synthesis & Audio Playback runtime tracking
+    const speechState = {
+      isPlaying: false,
+      isPaused: false,
+      isLoading: false,
+      sessionId: 0,
+      sentences: [],
+      currentSentenceIndex: 0,
+      utterance: null,
+      sharedAudio: null,       // Single unlocked HTMLAudioElement for mobile Safari/Chrome safety
+      audioUnlocked: false,
+      speechUnlocked: false,
+    };
+
+    /**
+     * =========================================================================
+     * 1. TONE.JS ACOUSTIC FEEDBACK & AMBIENT SOUNDSCAPE ENGINE
+     * =========================================================================
+     */
+    const SoundEngine = {
+      initialized: false,
+      tapSynth: null,
+      chimeSynth: null,
+      ambientSynth: null,
+      ambientFilter: null,
+      ambientLoop: null,
+      ambientDb: -20,
+
+      async init() {
+        if (this.initialized || typeof Tone === 'undefined') return;
+        try {
+          await Tone.start();
+
+          // Warm wooden marimba-like synth for subtle interface interactions
+          this.tapSynth = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: 'sine' },
+            envelope: { attack: 0.008, decay: 0.14, sustain: 0.02, release: 0.25 },
+            volume: -16,
+          }).toDestination();
+
+          // Gentle harmonic bell synth for range transitions and exports
+          this.chimeSynth = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: 'triangle' },
+            envelope: { attack: 0.02, decay: 0.35, sustain: 0.08, release: 0.8 },
+            volume: -15,
+          }).toDestination();
+
+          // Soft ambient focus drone with low-pass warmth
+          this.ambientFilter = new Tone.Filter(420, 'lowpass').toDestination();
+          this.ambientSynth = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: 'sine' },
+            envelope: { attack: 2.2, decay: 1.5, sustain: 0.7, release: 3.5 },
+            volume: this.ambientDb,
+          }).connect(this.ambientFilter);
+
+          const chords = [
+            ['C3', 'G3', 'B3', 'E4'],
+            ['A2', 'E3', 'G3', 'C4'],
+            ['F2', 'C3', 'E3', 'A3'],
+            ['G2', 'D3', 'F3', 'B3'],
+          ];
+          let chordIdx = 0;
+
+          this.ambientLoop = new Tone.Loop((time) => {
+            if (state.ambientEnabled && this.ambientSynth) {
+              this.ambientSynth.triggerAttackRelease(chords[chordIdx % chords.length], '3.5m', time);
+              chordIdx++;
+            }
+          }, '4m');
+
+          this.initialized = true;
+        } catch (err) {
+          console.warn('Audio init skipped:', err);
+        }
+      },
+
+      async playTap(note = 'C5') {
+        if (!state.sfxEnabled) return;
+        await this.init();
+        if (this.tapSynth) {
+          try {
+            this.tapSynth.triggerAttackRelease(note, '16n');
+          } catch (e) {}
+        }
+      },
+
+      async playChime(notes = ['E5', 'B5']) {
+        if (!state.sfxEnabled) return;
+        await this.init();
+        if (this.chimeSynth) {
+          try {
+            const now = Tone.now();
+            notes.forEach((n, idx) => {
+              this.chimeSynth.triggerAttackRelease(n, '8n', now + idx * 0.09);
+            });
+          } catch (e) {}
+        }
+      },
+
+      async setAmbient(enabled) {
+        await this.init();
+        if (!this.initialized) return;
+        try {
+          if (enabled) {
+            if (Tone.Transport.state !== 'started') {
+              Tone.Transport.start();
+            }
+            if (this.ambientLoop && this.ambientLoop.state !== 'started') {
+              this.ambientLoop.start(0);
+            }
+          } else {
+            if (this.ambientSynth) {
+              this.ambientSynth.releaseAll();
+            }
+          }
+        } catch (e) {}
+      },
+
+      setAmbientVolume(dbVal) {
+        this.ambientDb = parseFloat(dbVal);
+        if (this.ambientSynth) {
+          try {
+            this.ambientSynth.volume.value = this.ambientDb;
+          } catch (e) {}
+        }
+      },
+    };
+
+    /**
+     * =========================================================================
+     * 2. BROWSER LOCALSTORAGE PERSISTENCE & DEFAULT SAMPLE NOTES
+     * =========================================================================
+     */
+    function generateId() {
+      return 'note_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+    }
+
+    function createStarterNotes() {
+      const now = Date.now();
+      return [
+        {
+          id: generateId(),
+          title: 'Chapter 01 — Quiet Focus',
+          content: 'Welcome to your minimal note reader. Every word you type here is automatically saved inside your browser storage.\n\nUse the name range filters in the sidebar to group notes alphabetically (A–F, G–M, N–S, T–Z, 0–9) or set a custom From/To name range. Click Listen below to hear your notes read aloud with online neural or offline high-quality voices.',
+          createdAt: now - 300000,
+          updatedAt: now - 300000,
+        },
+        {
+          id: generateId(),
+          title: 'Chapter 02 — Naming & Ranges',
+          content: 'Notes are automatically sorted naturally by name so numbered series stay in clean order.\n\nTry clicking "+1 Series" in the top bar to instantly create Chapter 03, or open Custom Name Range to filter a specific sequence of notes and play through them continuously.',
+          createdAt: now - 200000,
+          updatedAt: now - 200000,
+        },
+        {
+          id: generateId(),
+          title: 'Daily Reflections',
+          content: 'Simplicity removes friction between thought and reading. Whenever you want a portable backup of all your notes, click Export JSON at the bottom of the sidebar to download everything into a single structured JSON file.',
+          createdAt: now - 100000,
+          updatedAt: now - 100000,
+        },
+      ];
+    }
+
+    function loadStateFromBrowser() {
+      try {
+        const savedPrefs = JSON.parse(localStorage.getItem(STORAGE_KEY_PREFS) || '{}');
+        if (typeof savedPrefs.sfxEnabled === 'boolean') state.sfxEnabled = savedPrefs.sfxEnabled;
+        if (savedPrefs.readerEngine === 'online' || savedPrefs.readerEngine === 'offline') state.readerEngine = savedPrefs.readerEngine;
+        if (typeof savedPrefs.neuralVoice === 'string' && savedPrefs.neuralVoice) state.neuralVoice = savedPrefs.neuralVoice;
+        if (typeof savedPrefs.neuralStyle === 'string' && savedPrefs.neuralStyle) state.neuralStyle = savedPrefs.neuralStyle;
+        if (typeof savedPrefs.speechRate === 'number' && Number.isFinite(savedPrefs.speechRate)) {
+          state.speechRate = Math.min(Math.max(savedPrefs.speechRate, 0.5), 2.5);
+        }
+        if (typeof savedPrefs.speechPitch === 'number' && Number.isFinite(savedPrefs.speechPitch)) {
+          state.speechPitch = Math.min(Math.max(savedPrefs.speechPitch, 0.5), 2.0);
+        }
+        if (typeof savedPrefs.selectedVoiceURI === 'string') state.selectedVoiceURI = savedPrefs.selectedVoiceURI;
+        if (typeof savedPrefs.autoAdvanceRange === 'boolean') state.autoAdvanceRange = savedPrefs.autoAdvanceRange;
+        if (savedPrefs.fontStyle === 'serif' || savedPrefs.fontStyle === 'sans') state.fontStyle = savedPrefs.fontStyle;
+        if (savedPrefs.theme === 'dark') document.documentElement.classList.add('dark');
+      } catch (e) {
+        console.warn('Could not load preferences:', e);
+      }
+
+      try {
+        const rawNotes = localStorage.getItem(STORAGE_KEY_NOTES);
+        if (rawNotes) {
+          const parsed = JSON.parse(rawNotes);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            state.notes = parsed;
+          } else {
+            state.notes = createStarterNotes();
+            saveNotesToBrowser(false);
+          }
+        } else {
+          state.notes = createStarterNotes();
+          saveNotesToBrowser(false);
+        }
+      } catch (e) {
+        console.warn('Could not load notes:', e);
+        state.notes = createStarterNotes();
+      }
+
+      const sorted = getSortedNotes();
+      if (sorted.length > 0) {
+        state.activeNoteId = sorted[0].id;
+      }
+    }
+
+    function saveNotesToBrowser(updateIndicator = true) {
+      try {
+        localStorage.setItem(STORAGE_KEY_NOTES, JSON.stringify(state.notes));
+        if (updateIndicator) {
+          const el = document.getElementById('storage-status');
+          if (el) {
+            el.textContent = 'Saved just now';
+            clearTimeout(window._saveLabelTimer);
+            window._saveLabelTimer = setTimeout(() => {
+              el.textContent = `${state.notes.length} note${state.notes.length === 1 ? '' : 's'} in browser`;
+            }, 1400);
+          }
+        }
+      } catch (e) {
+        showToast('Browser storage full — export JSON backup');
+      }
+    }
+
+    function savePrefsToBrowser() {
+      try {
+        localStorage.setItem(STORAGE_KEY_PREFS, JSON.stringify({
+          sfxEnabled: state.sfxEnabled,
+          readerEngine: state.readerEngine,
+          neuralVoice: state.neuralVoice,
+          neuralStyle: state.neuralStyle,
+          speechRate: state.speechRate,
+          speechPitch: state.speechPitch,
+          selectedVoiceURI: state.selectedVoiceURI,
+          autoAdvanceRange: state.autoAdvanceRange,
+          fontStyle: state.fontStyle,
+          theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+        }));
+      } catch (e) {}
+    }
+
+    /**
+     * =========================================================================
+     * 3. NATURAL NAME SORTING & NAME-BASED RANGE FILTERING
+     * =========================================================================
+     */
+    const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+    function getSortedNotes() {
+      return [...state.notes].sort((a, b) => {
+        const nameA = (a.title || 'Untitled').trim();
+        const nameB = (b.title || 'Untitled').trim();
+        return naturalCollator.compare(nameA, nameB);
+      });
+    }
+
+    function matchesAlphaBucket(title, bucket) {
+      if (bucket === 'ALL') return true;
+      const trimmed = (title || '').trim();
+      if (!trimmed) return false;
+      const firstChar = trimmed.charAt(0).toUpperCase();
+
+      if (bucket === '0-9') return /^[0-9]/.test(firstChar);
+      if (bucket === 'A-F') return firstChar >= 'A' && firstChar <= 'F';
+      if (bucket === 'G-M') return firstChar >= 'G' && firstChar <= 'M';
+      if (bucket === 'N-S') return firstChar >= 'N' && firstChar <= 'S';
+      if (bucket === 'T-Z') return firstChar >= 'T' && firstChar <= 'Z';
+      return true;
+    }
+
+    function getFilteredNotesByNameRange() {
+      const sorted = getSortedNotes();
+      const query = state.searchQuery.trim().toLowerCase();
+      const fromBound = state.customFromName.trim();
+      const toBound = state.customToName.trim();
+
+      return sorted.filter((note) => {
+        const title = (note.title || 'Untitled').trim();
+
+        // 1. Search query match
+        if (query && !title.toLowerCase().includes(query) && !(note.content || '').toLowerCase().includes(query)) {
+          return false;
+        }
+
+        // 2. Alphabetical / numeric pill filter
+        if (!matchesAlphaBucket(title, state.alphaRange)) {
+          return false;
+        }
+
+        // 3. Custom From -> To natural name range
+        if (fromBound && naturalCollator.compare(title, fromBound) < 0) {
+          return false;
+        }
+        if (toBound) {
+          const cmp = naturalCollator.compare(title, toBound);
+          const startsWithTo = title.toLowerCase().startsWith(toBound.toLowerCase());
+          if (cmp > 0 && !startsWithTo) {
+            return false;
+          }
+        }
+
+        return true;
+      });
+    }
+
+    function setAlphaRange(rangeKey) {
+      state.alphaRange = rangeKey;
+      SoundEngine.playTap('E5');
+      renderSidebarList();
+      updateRangeIndicator();
+    }
+
+    function handleSearchInput(val) {
+      state.searchQuery = val;
+      document.getElementById('clear-search-btn').classList.toggle('hidden', !val);
+      renderSidebarList();
+      updateRangeIndicator();
+    }
+
+    function clearSearchInput() {
+      const input = document.getElementById('search-input');
+      input.value = '';
+      handleSearchInput('');
+      SoundEngine.playTap('C5');
+    }
+
+    function updateCustomRange() {
+      state.customFromName = document.getElementById('custom-from-input').value;
+      state.customToName = document.getElementById('custom-to-input').value;
+      renderSidebarList();
+      updateRangeIndicator();
+    }
+
+    function clearCustomRange() {
+      state.customFromName = '';
+      state.customToName = '';
+      document.getElementById('custom-from-input').value = '';
+      document.getElementById('custom-to-input').value = '';
+      SoundEngine.playTap('C5');
+      renderSidebarList();
+      updateRangeIndicator();
+    }
+
+    function toggleBatchRenamePanel() {
+      const panel = document.getElementById('batch-rename-panel');
+      panel.classList.toggle('hidden');
+      SoundEngine.playTap('D5');
+    }
+
+    // Sequentially rename every note in the currently filtered name range
+    function applyBatchSequentialRename() {
+      const prefix = document.getElementById('batch-prefix-input').value.trim();
+      if (!prefix) {
+        showToast('Enter a base name first');
+        return;
+      }
+      const targetNotes = getFilteredNotesByNameRange();
+      if (targetNotes.length === 0) {
+        showToast('No notes in active range');
+        return;
+      }
+
+      const padLen = Math.max(2, String(targetNotes.length).length);
+      targetNotes.forEach((note, index) => {
+        const numStr = String(index + 1).padStart(padLen, '0');
+        note.title = `${prefix} ${numStr}`;
+        note.updatedAt = Date.now();
+      });
+
+      saveNotesToBrowser();
+      SoundEngine.playChime(['C5', 'E5', 'G5']);
+      renderAll();
+      showToast(`Renamed ${targetNotes.length} notes to "${prefix} 01…"`);
+    }
+
+    /**
+     * =========================================================================
+     * 4. NOTE CRUD & SERIES NAMING OPERATIONS
+     * =========================================================================
+     */
+    function createNewNote(customTitle = '') {
+      stopSpeechPlayback(false);
+      const newNote = {
+        id: generateId(),
+        title: customTitle || `Note ${String(state.notes.length + 1).padStart(2, '0')}`,
+        content: '',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      state.notes.unshift(newNote);
+      state.activeNoteId = newNote.id;
+
+      // Reset filter if the new note wouldn't appear in current range
+      if (!getFilteredNotesByNameRange().some(n => n.id === newNote.id)) {
+        state.alphaRange = 'ALL';
+        state.customFromName = '';
+        state.customToName = '';
+        document.getElementById('custom-from-input').value = '';
+        document.getElementById('custom-to-input').value = '';
+      }
+
+      saveNotesToBrowser();
+      SoundEngine.playChime(['D5', 'A5']);
+      setEditorMode('write', true);
+      renderAll();
+      toggleMobileSidebar(false);
+
+      const titleInput = document.getElementById('note-title-input');
+      titleInput.focus();
+      titleInput.select();
+    }
+
+    // Automatically increments trailing numbers in the active note's name
+    function createNextInSeries() {
+      const current = state.notes.find(n => n.id === state.activeNoteId);
+      if (!current) {
+        createNewNote();
+        return;
+      }
+
+      const title = (current.title || '').trim();
+      const match = title.match(/^(.*?)(\d+)([^\d]*)$/);
+      let nextTitle = '';
+
+      if (match) {
+        const [, prefix, numStr, suffix] = match;
+        const nextNum = String(parseInt(numStr, 10) + 1).padStart(numStr.length, '0');
+        nextTitle = `${prefix}${nextNum}${suffix}`;
+      } else if (title) {
+        nextTitle = `${title} 02`;
+      } else {
+        nextTitle = `Note ${String(state.notes.length + 1).padStart(2, '0')}`;
+      }
+
+      createNewNote(nextTitle);
+      showToast(`Created "${nextTitle}"`);
+    }
+
+    function selectNote(noteId, playSound = true) {
+      if (state.activeNoteId === noteId) {
+        toggleMobileSidebar(false);
+        return;
+      }
+      stopSpeechPlayback(false);
+      resetDeleteConfirm();
+      state.activeNoteId = noteId;
+      if (playSound) SoundEngine.playTap('G4');
+      renderAll();
+      toggleMobileSidebar(false);
+    }
+
+    function handleNoteTitleChange(newTitle) {
+      const note = state.notes.find(n => n.id === state.activeNoteId);
+      if (!note) return;
+      note.title = newTitle;
+      note.updatedAt = Date.now();
+      saveNotesToBrowser();
+      renderSidebarList();
+      updateRangeIndicator();
+    }
+
+    function handleNoteContentChange(newContent) {
+      const note = state.notes.find(n => n.id === state.activeNoteId);
+      if (!note) return;
+      note.content = newContent;
+      note.updatedAt = Date.now();
+      saveNotesToBrowser();
+      updateNoteStats(note);
+      renderSidebarList();
+    }
+
+    function handleDeleteNoteClick() {
+      const btn = document.getElementById('btn-delete-note');
+      if (!state.deleteConfirmPending) {
+        state.deleteConfirmPending = true;
+        btn.classList.add('bg-rose-500', 'text-white', 'hover:bg-rose-600');
+        btn.classList.remove('text-stone-400');
+        SoundEngine.playTap('A3');
+        showToast('Click trash again to delete note');
+        state.deleteConfirmTimer = setTimeout(resetDeleteConfirm, 3000);
+        return;
+      }
+
+      resetDeleteConfirm();
+      stopSpeechPlayback(false);
+
+      const idx = state.notes.findIndex(n => n.id === state.activeNoteId);
+      if (idx === -1) return;
+      state.notes.splice(idx, 1);
+
+      if (state.notes.length === 0) {
+        const fallback = {
+          id: generateId(),
+          title: 'Note 01',
+          content: '',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        state.notes.push(fallback);
+      }
+
+      const remainingInRange = getFilteredNotesByNameRange();
+      state.activeNoteId = remainingInRange.length > 0 ? remainingInRange[0].id : getSortedNotes()[0].id;
+
+      saveNotesToBrowser();
+      SoundEngine.playTap('E3');
+      renderAll();
+      showToast('Note deleted');
+    }
+
+    function resetDeleteConfirm() {
+      state.deleteConfirmPending = false;
+      clearTimeout(state.deleteConfirmTimer);
+      const btn = document.getElementById('btn-delete-note');
+      if (btn) {
+        btn.classList.remove('bg-rose-500', 'text-white', 'hover:bg-rose-600');
+        btn.classList.add('text-stone-400');
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 5. ONE-CLICK EXPORT ALL NOTES TO SINGLE JSON FILE & IMPORT
+     * =========================================================================
+     */
+    function exportAllNotesToJson() {
+      const sortedNotes = getSortedNotes();
+      const exportPayload = {
+        app: 'Minimal Note Reader',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        totalNotes: sortedNotes.length,
+        notes: sortedNotes,
+      };
+
+      const jsonString = JSON.stringify(exportPayload, null, 2);
+      const blob = new Blob([jsonString], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `notes-backup-${dateStamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      SoundEngine.playChime(['C5', 'G5', 'C6']);
+      showToast(`Exported ${sortedNotes.length} note${sortedNotes.length === 1 ? '' : 's'} to JSON`);
+    }
+
+    function importNotesFromJson(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          const incomingNotes = Array.isArray(parsed) ? parsed : parsed.notes;
+
+          if (!Array.isArray(incomingNotes)) {
+            throw new Error('Invalid JSON structure');
+          }
+
+          let importedCount = 0;
+          const existingIds = new Set(state.notes.map(n => n.id));
+
+          incomingNotes.forEach((item) => {
+            if (item && (typeof item.title === 'string' || typeof item.content === 'string')) {
+              const safeId = item.id && !existingIds.has(item.id) ? item.id : generateId();
+              existingIds.add(safeId);
+              state.notes.push({
+                id: safeId,
+                title: item.title || 'Imported Note',
+                content: item.content || '',
+                createdAt: item.createdAt || Date.now(),
+                updatedAt: item.updatedAt || Date.now(),
+              });
+              importedCount++;
+            }
+          });
+
+          if (importedCount > 0) {
+            saveNotesToBrowser();
+            renderAll();
+            SoundEngine.playChime(['E5', 'G5', 'B5']);
+            showToast(`Imported ${importedCount} note${importedCount === 1 ? '' : 's'}`);
+          } else {
+            showToast('No valid notes found in file');
+          }
+        } catch (err) {
+          showToast('Could not read JSON file');
+        }
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    /**
+     * =========================================================================
+     * 6. DUAL HIGH-QUALITY READER ENGINE (ONLINE NEURAL + OFFLINE DEVICE TTS)
+     * Engineered for zero crashes across desktop & mobile Safari/Chrome/Edge.
+     * =========================================================================
+     */
+    const STUDIO_NEURAL_VOICES = [
+      { id: 'Sulafat', label: 'Sulafat — Warm & Natural' },
+      { id: 'Aoede', label: 'Aoede — Breezy & Expressive' },
+      { id: 'Kore', label: 'Kore — Firm & Clear' },
+      { id: 'Charon', label: 'Charon — Informative & Deep' },
+      { id: 'Zephyr', label: 'Zephyr — Bright & Crisp' },
+      { id: 'Puck', label: 'Puck — Upbeat & Engaging' },
+      { id: 'Algieba', label: 'Algieba — Smooth & Velvet' },
+      { id: 'Vindemiatrix', label: 'Vindemiatrix — Gentle & Soft' },
+      { id: 'Gacrux', label: 'Gacrux — Mature & Steady' },
+      { id: 'Fenrir', label: 'Fenrir — Dynamic & Lively' },
+    ];
+
+    const NEURAL_STYLE_PROMPTS = {
+      natural: 'Read naturally with warmth and clear pacing: ',
+      storyteller: 'Read like a calm, captivating audiobook storyteller: ',
+      clear: 'Read clearly, articulately, and steadily: ',
+      gentle: 'Read in a soft, gentle, soothing voice: ',
+      expressive: 'Read with lively, natural expression and inflection: ',
+    };
+
+    const NeuralTTSEngine = {
+      cache: new Map(),
+      inFlight: new Map(),
+
+      base64ToArrayBuffer(base64) {
+        const binaryString = atob(base64);
+        const len = binaryString.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          bytes[i] = binaryString.charCodeAt(i);
+        }
+        return bytes.buffer;
+      },
+
+      pcmToWav(pcm16, sampleRate = 24000) {
+        const numChannels = 1;
+        const bitsPerSample = 16;
+        const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+        const blockAlign = numChannels * (bitsPerSample / 8);
+        const dataSize = pcm16.byteLength;
+        const buffer = new ArrayBuffer(44 + dataSize);
+        const view = new DataView(buffer);
+
+        const writeStr = (offset, str) => {
+          for (let i = 0; i < str.length; i++) {
+            view.setUint8(offset + i, str.charCodeAt(i));
+          }
+        };
+
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + dataSize, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, numChannels, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, byteRate, true);
+        view.setUint16(32, blockAlign, true);
+        view.setUint16(34, bitsPerSample, true);
+        writeStr(36, 'data');
+        view.setUint32(40, dataSize, true);
+
+        const pcmBytes = new Uint8Array(pcm16.buffer, pcm16.byteOffset, pcm16.byteLength);
+        new Uint8Array(buffer, 44).set(pcmBytes);
+
+        return new Blob([buffer], { type: 'audio/wav' });
+      },
+
+      async fetchWithBackoff(payload, maxRetries = 2) {
+        const apiKey = "";
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`;
+
+        for (let attempt = 0; attempt <= maxRetries; attempt++) {
+          try {
+            const response = await fetch(apiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+
+            if (response.ok) {
+              return await response.json();
+            }
+
+            // Do not retry client auth/key errors (400/401/403) — fall back immediately
+            if (response.status === 400 || response.status === 401 || response.status === 403) {
+              throw new Error(`TTS Auth/Config ${response.status}`);
+            }
+
+            if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
+              const delayMs = Math.pow(2, attempt) * 800;
+              await new Promise(res => setTimeout(res, delayMs));
+              continue;
+            }
+            throw new Error(`TTS HTTP ${response.status}`);
+          } catch (err) {
+            if (err && String(err.message).includes('Auth/Config')) {
+              throw err;
+            }
+            if (attempt < maxRetries && navigator.onLine) {
+              const delayMs = Math.pow(2, attempt) * 800;
+              await new Promise(res => setTimeout(res, delayMs));
+              continue;
+            }
+            throw err;
+          }
+        }
+      },
+
+      async getAudioUrlForSentence(text, voiceName, styleKey) {
+        const cacheKey = `${voiceName}|${styleKey}|${text}`;
+        if (this.cache.has(cacheKey)) {
+          return this.cache.get(cacheKey);
+        }
+        if (this.inFlight.has(cacheKey)) {
+          return this.inFlight.get(cacheKey);
+        }
+
+        const stylePrefix = NEURAL_STYLE_PROMPTS[styleKey] || NEURAL_STYLE_PROMPTS.natural;
+        const payload = {
+          contents: [{
+            parts: [{ text: `${stylePrefix}${text}` }]
+          }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: voiceName || 'Sulafat' }
+              }
+            }
+          },
+          model: 'gemini-2.5-flash-preview-tts'
+        };
+
+        const fetchPromise = (async () => {
+          const result = await this.fetchWithBackoff(payload);
+          const part = result?.candidates?.[0]?.content?.parts?.[0];
+          const audioData = part?.inlineData?.data;
+          const mimeType = part?.inlineData?.mimeType;
+
+          if (!audioData || !mimeType || !mimeType.startsWith('audio/')) {
+            throw new Error('Unexpected TTS audio response');
+          }
+
+          const rateMatch = mimeType.match(/rate=(\d+)/);
+          const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+          const pcmBuffer = this.base64ToArrayBuffer(audioData);
+          const pcm16 = new Int16Array(pcmBuffer);
+          const wavBlob = this.pcmToWav(pcm16, sampleRate);
+          const audioUrl = URL.createObjectURL(wavBlob);
+
+          this.cache.set(cacheKey, audioUrl);
+          return audioUrl;
+        })();
+
+        this.inFlight.set(cacheKey, fetchPromise);
+        try {
+          return await fetchPromise;
+        } finally {
+          this.inFlight.delete(cacheKey);
+        }
+      },
+
+      prefetchAhead(sentences, currentIndex) {
+        if (!navigator.onLine || !state.neuralAvailable) return;
+        const voice = state.neuralVoice;
+        const style = state.neuralStyle;
+        for (let offset = 1; offset <= 2; offset++) {
+          const nextIdx = currentIndex + offset;
+          if (nextIdx < sentences.length) {
+            this.getAudioUrlForSentence(sentences[nextIdx], voice, style).catch(() => {});
+          }
+        }
+      }
+    };
+
+    // Synchronously unlock mobile audio & speech synthesis inside user tap gesture
+    function unlockMobileAudioAndSpeech() {
+      try {
+        if (!speechState.sharedAudio) {
+          speechState.sharedAudio = new Audio();
+          speechState.sharedAudio.preload = 'auto';
+        }
+        if (!speechState.audioUnlocked) {
+          // Tiny silent WAV data URI to unlock HTMLAudioElement on iOS Safari
+          speechState.sharedAudio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+          const p = speechState.sharedAudio.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              speechState.sharedAudio.pause();
+              speechState.audioUnlocked = true;
+            }).catch(() => {});
+          }
+        }
+      } catch (e) {}
+
+      try {
+        if ('speechSynthesis' in window && !speechState.speechUnlocked) {
+          const primer = new SpeechSynthesisUtterance('');
+          primer.volume = 0;
+          window.speechSynthesis.speak(primer);
+          speechState.speechUnlocked = true;
+        }
+      } catch (e) {}
+    }
+
+    // Rank offline device voices so Natural / Neural / Enhanced / Siri voices come first
+    function scoreOfflineVoice(voice) {
+      if (!voice) return 0;
+      const name = (voice.name || '').toLowerCase();
+      let score = 0;
+      if (name.includes('natural')) score += 60;
+      if (name.includes('neural')) score += 55;
+      if (name.includes('premium') || name.includes('enhanced') || name.includes('siri')) score += 50;
+      if (name.includes('google') || name.includes('microsoft') || name.includes('ava') || name.includes('samantha') || name.includes('daniel')) score += 30;
+      if (voice.localService) score += 15;
+      if (voice.default) score += 5;
+      return score;
+    }
+
+    function getRankedOfflineVoices() {
+      if (!('speechSynthesis' in window)) return [];
+      try {
+        const voices = window.speechSynthesis.getVoices() || [];
+        return [...voices].sort((a, b) => scoreOfflineVoice(b) - scoreOfflineVoice(a));
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function populateVoiceSelectForActiveEngine() {
+      const select = document.getElementById('voice-select');
+      const label = document.getElementById('voice-select-label');
+      const styleContainer = document.getElementById('neural-style-container');
+      if (!select) return;
+
+      if (state.readerEngine === 'online') {
+        if (label) label.textContent = 'Studio Neural Voice';
+        if (styleContainer) styleContainer.classList.remove('hidden');
+        select.innerHTML = STUDIO_NEURAL_VOICES.map(v =>
+          `<option value="${v.id}" ${v.id === state.neuralVoice ? 'selected' : ''}>${v.label}</option>`
+        ).join('');
+      } else {
+        if (label) label.textContent = 'Offline High-Quality Voice';
+        if (styleContainer) styleContainer.classList.add('hidden');
+        const rankedVoices = getRankedOfflineVoices();
+        select.innerHTML = '<option value="">Best Offline Voice (Auto)</option>';
+        rankedVoices.forEach(voice => {
+          const opt = document.createElement('option');
+          opt.value = voice.voiceURI;
+          const isHighQuality = scoreOfflineVoice(voice) >= 40;
+          opt.textContent = `${isHighQuality ? '★ ' : ''}${voice.name} (${voice.lang})`;
+          if (voice.voiceURI === state.selectedVoiceURI) {
+            opt.selected = true;
+          }
+          select.appendChild(opt);
+        });
+      }
+    }
+
+    function initVoices() {
+      populateVoiceSelectForActiveEngine();
+      if ('speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.onvoiceschanged = () => {
+            if (state.readerEngine === 'offline') {
+              populateVoiceSelectForActiveEngine();
+            }
+          };
+        } catch (e) {}
+      }
+    }
+
+    function updateEngineIndicatorUI() {
+      const dot = document.getElementById('engine-status-dot');
+      const label = document.getElementById('engine-status-label');
+      const optOnline = document.getElementById('engine-opt-online');
+      const optOffline = document.getElementById('engine-opt-offline');
+      const netBadge = document.getElementById('network-badge');
+      const isOnline = navigator.onLine;
+
+      if (netBadge) {
+        if (isOnline) {
+          netBadge.textContent = 'Online Ready';
+          netBadge.className = 'text-[10px] font-medium text-emerald-600 dark:text-emerald-400';
+        } else {
+          netBadge.textContent = 'Offline Mode';
+          netBadge.className = 'text-[10px] font-medium text-amber-600 dark:text-amber-400';
+        }
+      }
+
+      if (state.readerEngine === 'online') {
+        if (label) label.textContent = isOnline ? 'Neural' : 'Offline';
+        if (dot) {
+          dot.className = isOnline
+            ? 'w-1.5 h-1.5 rounded-full bg-emerald-500'
+            : 'w-1.5 h-1.5 rounded-full bg-amber-500';
+        }
+        if (optOnline && optOffline) {
+          optOnline.className = 'py-1.5 px-2 rounded-lg text-[11px] font-medium bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-2xs transition-all';
+          optOffline.className = 'py-1.5 px-2 rounded-lg text-[11px] font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 transition-all';
+        }
+      } else {
+        if (label) label.textContent = 'Offline';
+        if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-sky-500';
+        if (optOnline && optOffline) {
+          optOffline.className = 'py-1.5 px-2 rounded-lg text-[11px] font-medium bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-2xs transition-all';
+          optOnline.className = 'py-1.5 px-2 rounded-lg text-[11px] font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 transition-all';
+        }
+      }
+    }
+
+    function setReaderEngine(engine) {
+      if (state.readerEngine === engine) return;
+      state.readerEngine = engine;
+      if (engine === 'online') state.neuralAvailable = true;
+      savePrefsToBrowser();
+      SoundEngine.playTap('F5');
+      updateEngineIndicatorUI();
+      populateVoiceSelectForActiveEngine();
+
+      if (speechState.isPlaying) {
+        unlockMobileAudioAndSpeech();
+        const resumeIdx = speechState.currentSentenceIndex;
+        stopSpeechPlayback(false);
+        startReadingCurrentNote(resumeIdx);
+      } else {
+        showToast(engine === 'online' ? 'Online Studio Neural Reader active' : 'Offline High-Quality Reader active');
+      }
+    }
+
+    function toggleReaderEngine() {
+      setReaderEngine(state.readerEngine === 'online' ? 'offline' : 'online');
+    }
+
+    function updateNeuralStyle(styleKey) {
+      state.neuralStyle = styleKey;
+      savePrefsToBrowser();
+      SoundEngine.playTap('E5');
+      if (speechState.isPlaying && state.readerEngine === 'online') {
+        unlockMobileAudioAndSpeech();
+        const resumeIdx = speechState.currentSentenceIndex;
+        stopSpeechPlayback(false);
+        startReadingCurrentNote(resumeIdx);
+      }
+    }
+
+    function parseSentencesFromText(text) {
+      if (!text || !text.trim()) return [];
+      const rawMatches = text.match(/[^.!?\n]+[.!?\n]*/g) || [text];
+      return rawMatches
+        .map(s => s.trim())
+        .filter(s => s.length > 0);
+    }
+
+    function toggleSpeechPlayback() {
+      SoundEngine.init();
+      unlockMobileAudioAndSpeech();
+
+      if (speechState.isPlaying && !speechState.isPaused) {
+        // Pause active playback
+        speechState.isPaused = true;
+        if (speechState.sharedAudio && !speechState.sharedAudio.paused) {
+          speechState.sharedAudio.pause();
+        }
+        if ('speechSynthesis' in window) {
+          try { window.speechSynthesis.pause(); } catch (e) {}
+        }
+        updateAudioDockUI();
+        return;
+      }
+
+      if (speechState.isPlaying && speechState.isPaused) {
+        // Resume paused playback
+        speechState.isPaused = false;
+        if (speechState.sharedAudio && speechState.sharedAudio.src && speechState.sharedAudio.src.startsWith('blob:')) {
+          speechState.sharedAudio.play().catch(() => {
+            speakOfflineSentenceAtIndex(speechState.currentSentenceIndex, speechState.sessionId);
+          });
+        } else if ('speechSynthesis' in window) {
+          try { window.speechSynthesis.resume(); } catch (e) {}
+        }
+        updateAudioDockUI();
+        return;
+      }
+
+      // Start fresh playback from sentence 0
+      startReadingCurrentNote(0);
+    }
+
+    function startReadingCurrentNote(startIndex = 0) {
+      unlockMobileAudioAndSpeech();
+
+      const note = state.notes.find(n => n.id === state.activeNoteId);
+      if (!note) return;
+
+      // Cleanly cancel any previous audio or speech session
+      speechState.sessionId += 1;
+      if (speechState.sharedAudio) {
+        speechState.sharedAudio.onended = null;
+        speechState.sharedAudio.onerror = null;
+        try { speechState.sharedAudio.pause(); } catch (e) {}
+      }
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+
+      const fullReadableText = `${note.title || 'Untitled Note'}.\n${note.content || ''}`;
+      speechState.sentences = parseSentencesFromText(fullReadableText);
+
+      if (speechState.sentences.length === 0) {
+        showToast('This note is empty');
+        return;
+      }
+
+      if (state.editorMode !== 'read') {
+        setEditorMode('read', true);
+      } else {
+        renderReaderSentences();
+      }
+
+      speechState.isPlaying = true;
+      speechState.isPaused = false;
+      speechState.isLoading = false;
+      speechState.currentSentenceIndex = Math.max(0, Math.min(startIndex, speechState.sentences.length - 1));
+
+      updateAudioDockUI();
+      speakSentenceAtIndex(speechState.currentSentenceIndex, speechState.sessionId);
+    }
+
+    async function speakSentenceAtIndex(index, sessionId) {
+      if (!speechState.isPlaying || sessionId !== speechState.sessionId) return;
+
+      if (index >= speechState.sentences.length) {
+        handleNoteFinishedReading();
+        return;
+      }
+
+      speechState.currentSentenceIndex = index;
+      highlightActiveSentence(index);
+      const textChunk = speechState.sentences[index];
+
+      // Attempt Online Studio Neural Reader if selected, online, and available
+      if (state.readerEngine === 'online' && navigator.onLine && state.neuralAvailable) {
+        try {
+          speechState.isLoading = true;
+          updateAudioDockUI();
+
+          const audioUrl = await NeuralTTSEngine.getAudioUrlForSentence(
+            textChunk,
+            state.neuralVoice,
+            state.neuralStyle
+          );
+
+          if (!speechState.isPlaying || sessionId !== speechState.sessionId) return;
+
+          speechState.isLoading = false;
+          updateAudioDockUI();
+
+          NeuralTTSEngine.prefetchAhead(speechState.sentences, index);
+
+          if (!speechState.sharedAudio) {
+            speechState.sharedAudio = new Audio();
+          }
+          const audio = speechState.sharedAudio;
+          audio.onended = null;
+          audio.onerror = null;
+
+          const safeRate = Number.isFinite(state.speechRate) ? Math.min(Math.max(state.speechRate, 0.5), 2.5) : 1.0;
+          audio.src = audioUrl;
+          audio.playbackRate = safeRate;
+
+          audio.onended = () => {
+            if (speechState.isPlaying && !speechState.isPaused && sessionId === speechState.sessionId) {
+              speakSentenceAtIndex(index + 1, sessionId);
+            }
+          };
+
+          audio.onerror = () => {
+            if (sessionId === speechState.sessionId) {
+              speakOfflineSentenceAtIndex(index, sessionId);
+            }
+          };
+
+          await audio.play();
+          return;
+        } catch (err) {
+          if (!speechState.isPlaying || sessionId !== speechState.sessionId) return;
+          speechState.isLoading = false;
+          if (err && String(err.message).includes('Auth/Config')) {
+            state.neuralAvailable = false;
+          }
+          updateAudioDockUI();
+          if (index === 0) {
+            showToast('Using high-quality device voice');
+          }
+          speakOfflineSentenceAtIndex(index, sessionId);
+          return;
+        }
+      }
+
+      // Offline High-Quality Device Reader
+      speakOfflineSentenceAtIndex(index, sessionId);
+    }
+
+    function speakOfflineSentenceAtIndex(index, sessionId) {
+      if (!('speechSynthesis' in window)) {
+        showToast('Speech synthesis unavailable in this browser');
+        stopSpeechPlayback(false);
+        return;
+      }
+
+      if (!speechState.isPlaying || sessionId !== speechState.sessionId) return;
+
+      const textChunk = speechState.sentences[index];
+      if (!textChunk) {
+        handleNoteFinishedReading();
+        return;
+      }
+
+      try {
+        const utterance = new SpeechSynthesisUtterance(textChunk);
+        const safeRate = Number.isFinite(state.speechRate) ? Math.min(Math.max(state.speechRate, 0.5), 2.5) : 1.0;
+        const safePitch = Number.isFinite(state.speechPitch) ? Math.min(Math.max(state.speechPitch, 0.5), 2.0) : 1.0;
+        utterance.rate = safeRate;
+        utterance.pitch = safePitch;
+
+        const rankedVoices = getRankedOfflineVoices();
+        if (state.selectedVoiceURI) {
+          const chosen = rankedVoices.find(v => v.voiceURI === state.selectedVoiceURI);
+          if (chosen) utterance.voice = chosen;
+        } else if (rankedVoices.length > 0) {
+          utterance.voice = rankedVoices[0];
+        }
+
+        utterance.onend = () => {
+          if (speechState.isPlaying && !speechState.isPaused && sessionId === speechState.sessionId) {
+            speakSentenceAtIndex(index + 1, sessionId);
+          }
+        };
+
+        utterance.onerror = (event) => {
+          if (event && event.error !== 'interrupted' && event.error !== 'canceled' && sessionId === speechState.sessionId) {
+            stopSpeechPlayback(false);
+          }
+        };
+
+        speechState.utterance = utterance;
+        window.speechSynthesis.speak(utterance);
+      } catch (err) {
+        console.warn('Offline speech error:', err);
+        stopSpeechPlayback(false);
+      }
+    }
+
+    function handleNoteFinishedReading() {
+      if (state.autoAdvanceRange) {
+        const rangeNotes = getFilteredNotesByNameRange();
+        const currentIdx = rangeNotes.findIndex(n => n.id === state.activeNoteId);
+        if (currentIdx !== -1 && currentIdx + 1 < rangeNotes.length) {
+          const nextNote = rangeNotes[currentIdx + 1];
+          state.activeNoteId = nextNote.id;
+          SoundEngine.playChime(['E5', 'B5']);
+          renderAll();
+          showToast(`Next in range: ${nextNote.title || 'Untitled'}`);
+          startReadingCurrentNote(0);
+          return;
+        }
+      }
+
+      stopSpeechPlayback(false);
+      SoundEngine.playChime(['C5', 'G5']);
+      showToast('Finished reading range');
+    }
+
+    function stopSpeechPlayback(playTone = false) {
+      speechState.sessionId += 1;
+      if (speechState.sharedAudio) {
+        speechState.sharedAudio.onended = null;
+        speechState.sharedAudio.onerror = null;
+        try { speechState.sharedAudio.pause(); } catch (e) {}
+      }
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+      speechState.isPlaying = false;
+      speechState.isPaused = false;
+      speechState.isLoading = false;
+      speechState.currentSentenceIndex = 0;
+      clearSentenceHighlights();
+      updateAudioDockUI();
+      if (playTone) SoundEngine.playTap('A4');
+    }
+
+    function navigateRangeNote(direction) {
+      const rangeNotes = getFilteredNotesByNameRange();
+      if (rangeNotes.length === 0) return;
+
+      const currentIdx = rangeNotes.findIndex(n => n.id === state.activeNoteId);
+      let targetIdx = currentIdx + direction;
+      if (targetIdx < 0) targetIdx = rangeNotes.length - 1;
+      if (targetIdx >= rangeNotes.length) targetIdx = 0;
+
+      const wasPlaying = speechState.isPlaying;
+      selectNote(rangeNotes[targetIdx].id, false);
+      if (wasPlaying) {
+        startReadingCurrentNote(0);
+      }
+    }
+
+    function cycleSpeechRate() {
+      const rates = [0.8, 1.0, 1.25, 1.5, 1.8];
+      const currentIdx = rates.findIndex(r => Math.abs(r - state.speechRate) < 0.05);
+      const nextIdx = (currentIdx + 1) % rates.length;
+      updateSpeechRate(rates[nextIdx]);
+      SoundEngine.playTap('G5');
+    }
+
+    function updateSpeechRate(val) {
+      const parsed = parseFloat(val);
+      state.speechRate = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0.5), 2.5) : 1.0;
+      document.getElementById('btn-speed-cycle').textContent = `${state.speechRate.toFixed(1)}×`;
+      document.getElementById('label-rate').textContent = `${state.speechRate.toFixed(1)}×`;
+      document.getElementById('input-rate').value = state.speechRate;
+      savePrefsToBrowser();
+
+      if (speechState.sharedAudio && !speechState.sharedAudio.paused) {
+        speechState.sharedAudio.playbackRate = state.speechRate;
+      } else if (speechState.isPlaying && !speechState.isPaused && 'speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+        speakSentenceAtIndex(speechState.currentSentenceIndex, speechState.sessionId);
+      }
+    }
+
+    function updateSpeechPitch(val) {
+      const parsed = parseFloat(val);
+      state.speechPitch = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0.5), 2.0) : 1.0;
+      document.getElementById('label-pitch').textContent = state.speechPitch.toFixed(2);
+      savePrefsToBrowser();
+    }
+
+    function updateVoiceSelection(val) {
+      if (state.readerEngine === 'online') {
+        state.neuralVoice = val || 'Sulafat';
+      } else {
+        state.selectedVoiceURI = val;
+      }
+      savePrefsToBrowser();
+      SoundEngine.playTap('E5');
+      if (speechState.isPlaying && !speechState.isPaused) {
+        unlockMobileAudioAndSpeech();
+        const resumeIdx = speechState.currentSentenceIndex;
+        stopSpeechPlayback(false);
+        startReadingCurrentNote(resumeIdx);
+      }
+    }
+
+    function toggleAutoAdvanceRange(checked) {
+      state.autoAdvanceRange = checked;
+      savePrefsToBrowser();
+      SoundEngine.playTap('D5');
+    }
+
+    /**
+     * =========================================================================
+     * 7. UI RENDERING, READ MODE SENTENCE HIGHLIGHTING & THEME CONTROLS
+     * =========================================================================
+     */
+    function renderAll() {
+      renderSidebarList();
+      renderActiveNote();
+      updateRangeIndicator();
+      updateAudioDockUI();
+    }
+
+    function renderSidebarList() {
+      const listEl = document.getElementById('notes-list');
+      const filteredNotes = getFilteredNotesByNameRange();
+
+      // Update range pill active styles
+      document.querySelectorAll('.range-pill').forEach((btn) => {
+        const isSelected = btn.dataset.range === state.alphaRange;
+        btn.className = isSelected
+          ? 'range-pill py-1 rounded-lg text-[11px] font-semibold bg-amber-500 text-white shadow-2xs transition-all'
+          : 'range-pill py-1 rounded-lg text-[11px] font-medium bg-white/80 dark:bg-stone-800/80 text-stone-600 dark:text-stone-400 hover:bg-stone-200/70 dark:hover:bg-stone-700 transition-all';
+      });
+
+      document.getElementById('range-count-badge').textContent =
+        `${filteredNotes.length} of ${state.notes.length}`;
+
+      if (filteredNotes.length === 0) {
+        listEl.innerHTML = `
+          <div class="px-3 py-8 text-center space-y-2">
+            <p class="text-xs text-stone-400 dark:text-stone-500">No notes match this name range.</p>
+            <button onclick="setAlphaRange('ALL'); clearCustomRange(); clearSearchInput();" class="text-[11px] font-medium text-amber-600 dark:text-amber-400 hover:underline">
+              Show all notes
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = filteredNotes.map((note) => {
+        const isActive = note.id === state.activeNoteId;
+        const isSpeakingThis = isActive && speechState.isPlaying;
+        const titleDisplay = escapeHtml((note.title || 'Untitled Note').trim());
+        const snippetRaw = (note.content || '').trim().replace(/\s+/g, ' ');
+        const snippetDisplay = escapeHtml(snippetRaw.slice(0, 65) || 'Empty note');
+
+        return `
+          <button onclick="selectNote('${note.id}')" class="w-full text-left px-3 py-2.5 rounded-xl transition-all group ${
+            isActive
+              ? 'bg-white dark:bg-stone-800 shadow-xs border border-stone-200/90 dark:border-stone-700'
+              : 'hover:bg-white/60 dark:hover:bg-stone-800/50 border border-transparent'
+          }">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold truncate ${
+                isActive ? 'text-amber-600 dark:text-amber-400' : 'text-stone-800 dark:text-stone-200'
+              }">${titleDisplay}</span>
+              ${isSpeakingThis ? '<span class="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0"></span>' : ''}
+            </div>
+            <p class="text-[11px] text-stone-400 dark:text-stone-500 truncate mt-0.5">${snippetDisplay}</p>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderActiveNote() {
+      const note = state.notes.find(n => n.id === state.activeNoteId);
+      if (!note) return;
+
+      document.getElementById('note-title-input').value = note.title || '';
+      document.getElementById('note-content-textarea').value = note.content || '';
+      updateNoteStats(note);
+
+      if (state.editorMode === 'read') {
+        renderReaderSentences();
+      }
+    }
+
+    function updateNoteStats(note) {
+      const text = (note.content || '').trim();
+      const words = text ? text.split(/\s+/).length : 0;
+      const mins = Math.max(1, Math.ceil(words / 200));
+      document.getElementById('note-word-count').textContent = `${words} word${words === 1 ? '' : 's'}`;
+      document.getElementById('note-read-time').textContent = words === 0 ? '0 min read' : `${mins} min read`;
+
+      if (note.updatedAt) {
+        const d = new Date(note.updatedAt);
+        document.getElementById('note-updated-meta').textContent =
+          `Updated ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      }
+    }
+
+    function setEditorMode(mode, silent = false) {
+      state.editorMode = mode;
+      const writeBtn = document.getElementById('mode-write-btn');
+      const readBtn = document.getElementById('mode-read-btn');
+      const textarea = document.getElementById('note-content-textarea');
+      const readerView = document.getElementById('note-reader-view');
+
+      if (mode === 'write') {
+        writeBtn.className = 'px-3 py-1 rounded-lg text-xs font-medium bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-2xs transition-all';
+        readBtn.className = 'px-3 py-1 rounded-lg text-xs font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 transition-all';
+        textarea.classList.remove('hidden');
+        readerView.classList.add('hidden');
+      } else {
+        readBtn.className = 'px-3 py-1 rounded-lg text-xs font-medium bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-2xs transition-all';
+        writeBtn.className = 'px-3 py-1 rounded-lg text-xs font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 transition-all';
+        textarea.classList.add('hidden');
+        readerView.classList.remove('hidden');
+        renderReaderSentences();
+      }
+
+      if (!silent) SoundEngine.playTap('F5');
+    }
+
+    function renderReaderSentences() {
+      const note = state.notes.find(n => n.id === state.activeNoteId);
+      const container = document.getElementById('note-reader-view');
+      if (!note) return;
+
+      const fullText = `${note.title || 'Untitled Note'}.\n${note.content || ''}`;
+      const sentences = parseSentencesFromText(fullText);
+
+      if (sentences.length <= 1 && !(note.content || '').trim()) {
+        container.innerHTML = `<p class="text-stone-400 italic">This note has no body text yet. Switch to Write mode to start typing.</p>`;
+        return;
+      }
+
+      // Sentence 0 is the title; render body sentences interactively so tapping any sentence reads from there
+      const bodySentences = sentences.slice(1);
+      container.innerHTML = `
+        <p class="text-xs uppercase tracking-wider text-stone-400 dark:text-stone-500 mb-3">
+          Tap any sentence below to listen from that point
+        </p>
+        <div class="space-y-3">
+          ${bodySentences.map((sentence, idx) => {
+            const globalIdx = idx + 1;
+            const isCurrent = speechState.isPlaying && speechState.currentSentenceIndex === globalIdx;
+            return `<span data-sentence-idx="${globalIdx}" onclick="jumpToSentence(${globalIdx})" class="cursor-pointer hover:bg-amber-500/10 rounded px-0.5 transition-colors ${isCurrent ? 'sentence-active' : ''}">${escapeHtml(sentence)} </span>`;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function jumpToSentence(sentenceIdx) {
+      unlockMobileAudioAndSpeech();
+      startReadingCurrentNote(sentenceIdx);
+    }
+
+    function highlightActiveSentence(index) {
+      clearSentenceHighlights();
+      const target = document.querySelector(`[data-sentence-idx="${index}"]`);
+      if (target) {
+        target.classList.add('sentence-active');
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+
+    function clearSentenceHighlights() {
+      document.querySelectorAll('.sentence-active').forEach(el => el.classList.remove('sentence-active'));
+    }
+
+    function updateRangeIndicator() {
+      const label = document.getElementById('active-range-label');
+      const parts = [];
+      if (state.alphaRange !== 'ALL') parts.push(state.alphaRange);
+      if (state.customFromName || state.customToName) {
+        parts.push(`${state.customFromName || 'Start'} → ${state.customToName || 'End'}`);
+      }
+      if (state.searchQuery.trim()) {
+        parts.push(`"${state.searchQuery.trim()}"`);
+      }
+
+      const count = getFilteredNotesByNameRange().length;
+      label.textContent = parts.length > 0
+        ? `Range: ${parts.join(' · ')} (${count})`
+        : `Range: All Notes (${count})`;
+    }
+
+    function updateAudioDockUI() {
+      const iconPlay = document.getElementById('icon-play');
+      const iconPause = document.getElementById('icon-pause');
+      const label = document.getElementById('play-btn-label');
+      const waves = document.getElementById('speaking-waves');
+      const stopBtn = document.getElementById('btn-stop-speech');
+
+      if (speechState.isPlaying && !speechState.isPaused) {
+        iconPlay.classList.add('hidden');
+        iconPause.classList.remove('hidden');
+        label.textContent = speechState.isLoading ? 'Loading' : 'Pause';
+        waves.classList.remove('hidden');
+        waves.classList.add('flex');
+        stopBtn.classList.remove('hidden');
+      } else if (speechState.isPlaying && speechState.isPaused) {
+        iconPlay.classList.remove('hidden');
+        iconPause.classList.add('hidden');
+        label.textContent = 'Resume';
+        waves.classList.add('hidden');
+        waves.classList.remove('flex');
+        stopBtn.classList.remove('hidden');
+      } else {
+        iconPlay.classList.remove('hidden');
+        iconPause.classList.add('hidden');
+        label.textContent = 'Listen';
+        waves.classList.add('hidden');
+        waves.classList.remove('flex');
+        stopBtn.classList.add('hidden');
+      }
+
+      renderSidebarList();
+    }
+
+    function toggleFontStyle() {
+      state.fontStyle = state.fontStyle === 'sans' ? 'serif' : 'sans';
+      const paper = document.getElementById('paper-container');
+      paper.classList.toggle('font-serif', state.fontStyle === 'serif');
+      paper.classList.toggle('font-sans', state.fontStyle === 'sans');
+      savePrefsToBrowser();
+      SoundEngine.playTap('E5');
+      showToast(state.fontStyle === 'serif' ? 'Serif reading font' : 'Clean sans font');
+    }
+
+    function toggleSfx() {
+      state.sfxEnabled = !state.sfxEnabled;
+      savePrefsToBrowser();
+      updateSfxIcons();
+      if (state.sfxEnabled) {
+        SoundEngine.playChime(['C5', 'G5']);
+        showToast('Sound effects on');
+      } else {
+        showToast('Sound effects muted');
+      }
+    }
+
+    function updateSfxIcons() {
+      document.getElementById('icon-sfx-on').classList.toggle('hidden', !state.sfxEnabled);
+      document.getElementById('icon-sfx-off').classList.toggle('hidden', state.sfxEnabled);
+    }
+
+    async function toggleAmbientSoundscape() {
+      state.ambientEnabled = !state.ambientEnabled;
+      const btn = document.getElementById('btn-ambient-toggle');
+      btn.classList.toggle('bg-amber-500/15', state.ambientEnabled);
+      btn.classList.toggle('text-amber-700', state.ambientEnabled);
+      btn.classList.toggle('dark:text-amber-300', state.ambientEnabled);
+
+      await SoundEngine.setAmbient(state.ambientEnabled);
+      SoundEngine.playTap('D5');
+      showToast(state.ambientEnabled ? 'Ambient focus drone started' : 'Ambient drone paused');
+    }
+
+    function updateAmbientVolume(dbVal) {
+      SoundEngine.setAmbientVolume(dbVal);
+      const pct = Math.round(((parseFloat(dbVal) + 36) / 30) * 100);
+      document.getElementById('label-ambient-vol').textContent = `${pct}%`;
+    }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      savePrefsToBrowser();
+      SoundEngine.playTap(isDark ? 'C4' : 'G5');
+    }
+
+    function toggleAudioSettingsPopover(forceState) {
+      const pop = document.getElementById('audio-settings-popover');
+      const willOpen = typeof forceState === 'boolean' ? forceState : pop.classList.contains('hidden');
+      pop.classList.toggle('hidden', !willOpen);
+      if (willOpen) SoundEngine.playTap('F5');
+    }
+
+    function toggleMobileSidebar(open) {
+      const sidebar = document.getElementById('sidebar');
+      const backdrop = document.getElementById('sidebar-backdrop');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+
+    function showToast(msg) {
+      const banner = document.getElementById('toast-banner');
+      const text = document.getElementById('toast-message');
+      text.textContent = msg;
+      banner.classList.remove('opacity-0', 'translate-y-2');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        banner.classList.add('opacity-0', 'translate-y-2');
+      }, 2200);
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    // Monitor live network status to reflect Online Neural vs Offline Local readiness
+    window.addEventListener('online', () => {
+      updateEngineIndicatorUI();
+      showToast('Back online — Neural Reader ready');
+    });
+    window.addEventListener('offline', () => {
+      updateEngineIndicatorUI();
+      showToast('Offline — High-Quality Local Reader ready');
+    });
+
+    // Boot Application
+    window.addEventListener('DOMContentLoaded', () => {
+      loadStateFromBrowser();
+      initVoices();
+      updateEngineIndicatorUI();
+      updateSfxIcons();
+
+      if (state.fontStyle === 'serif') {
+        const paper = document.getElementById('paper-container');
+        paper.classList.add('font-serif');
+        paper.classList.remove('font-sans');
+      }
+
+      document.getElementById('btn-speed-cycle').textContent = `${state.speechRate.toFixed(1)}×`;
+      document.getElementById('input-rate').value = state.speechRate;
+      document.getElementById('label-rate').textContent = `${state.speechRate.toFixed(1)}×`;
+      document.getElementById('input-pitch').value = state.speechPitch;
+      document.getElementById('label-pitch').textContent = state.speechPitch.toFixed(2);
+      document.getElementById('neural-style-select').value = state.neuralStyle;
+      document.getElementById('checkbox-auto-advance').checked = state.autoAdvanceRange;
+
+      setEditorMode('write', true);
+      renderAll();
+    });
+  </script>
+</body>
+</html>
